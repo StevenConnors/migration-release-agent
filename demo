@@ -1,23 +1,16 @@
 #!/bin/sh
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
-FIXTURE="${1:-expand-amount-cents}"
-ENV_NAME="${2:-release}"
 
-case "$FIXTURE" in
-  *[!a-z0-9-]*)
-    echo "Fixture name must be lowercase letters, numbers, and hyphens." >&2
-    exit 1
-    ;;
+[ -d "$ROOT/app/node_modules" ] || (cd "$ROOT/app" && npm ci --silent)
+[ -d "$ROOT/migration-release-agent/node_modules" ] || (cd "$ROOT/migration-release-agent" && npm ci --silent)
+
+case "${1:-all}" in
+  all|status|reset) COMMAND="$1" ;;
+  *) COMMAND="deploy" ;;
 esac
-case "$ENV_NAME" in
-  release|prod) ;;
-  *)
-    echo "Environment must be release or prod." >&2
-    exit 1
-    ;;
-esac
+[ "$#" -gt 0 ] || set -- all
+[ "$COMMAND" = "deploy" ] || shift
 
 cd "$ROOT/migration-release-agent"
-npx --no-install agent-sdk tool call deploy_release --dir . \
-  --input "{\"fixture\":\"${FIXTURE}\",\"environment\":\"${ENV_NAME}\"}"
+exec npx --no-install tsx scripts/gate.ts "$COMMAND" "$@"
