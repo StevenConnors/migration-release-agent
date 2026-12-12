@@ -1,0 +1,20 @@
+# Order and expected outcome for ./demo all. One fixture per line.
+expand-amount-cents deploy
+expand-cents-check-not-valid deploy
+expand-validate-cents-check deploy
+expand-invoice-lines deploy
+expand-currency-and-status deploy
+expand-customer-index-concurrently deploy
+expand-legacy-comment deploy
+locking-customer-index refuse
+locking-public-id-default refuse
+contract-region-not-null refuse
+contract-unique-customer refuse
+contract-dollars-check refuse
+contract-drop-dollars refuse
+contract-rename-dollars refuse
+contract-dollars-type refuse
+mixed-add-and-drop refuse
+backfill-amount-cents refuse
+unverifiable-do-block refuse
+structure-mixed-concurrent refuse

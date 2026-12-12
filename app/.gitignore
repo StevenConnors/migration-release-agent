@@ -1,2 +1,2 @@
-environments/release/ledger.json
-environments/release/applied/
+node_modules/
+.release-pg/

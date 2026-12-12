@@ -1,2 +1,3 @@
--- Contract: remove the legacy amount. Release must refuse this.
+-- Expect: refuse (contract)
+-- Release still reads amount_dollars.
 ALTER TABLE invoices DROP COLUMN amount_dollars;

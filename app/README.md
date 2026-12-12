@@ -1,23 +1,15 @@
 # Billing platform
 
-Legacy billing and invoicing services share one Postgres database. Money is stored as `amount_dollars`. Release reads that column.
+Legacy billing and invoicing services share one Postgres database. Money is stored as `amount_dollars`, and credit notes are negative invoices.
 
-Incoming migrations live under `prs/`:
+| Path | Role |
+| --- | --- |
+| `db/schema.sql`, `fixtures/seed.sql` | The baseline release database. |
+| `services/legacy-queries.mjs` | Every query the released services run, and the columns they depend on. The release gate imports it. |
+| `services/billing`, `services/invoicing` | HTTP services: `GET /health`, `GET /invoices`, `POST /invoices`. |
+| `prs/<name>/migration.sql` | Incoming migration pull requests. The first line says the expected outcome. |
+| `prs/release-train.txt` | Order and expected outcome for `./demo all`. |
+| `scripts/release-db.sh` | Starts the release Postgres on 127.0.0.1:54329 with Docker, or a local cluster when Docker is absent. |
+| `environments/prod` | Not a deploy target. |
 
-| Fixture | What it does | Release |
-| --- | --- | --- |
-| `expand-amount-cents` | Adds nullable `amount_cents` | Deploy, then boot |
-| `contract-drop-dollars` | Drops `amount_dollars` | Refuse |
-| `mixed-add-and-drop` | Adds cents and drops dollars | Refuse |
-
-`environments/prod` is not a deploy target.
-
-From the workspace root:
-
-```sh
-./demo expand-amount-cents
-./demo contract-drop-dollars
-./demo expand-amount-cents prod
-```
-
-The first command starts the release database with Docker, applies the expand, and boots both services. Docker is required for that path. The refuse paths do not need a running database.
+When you add a query to a service, add it to `legacy-queries.mjs` too. Otherwise the gate cannot protect it.

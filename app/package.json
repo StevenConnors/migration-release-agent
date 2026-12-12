@@ -1,0 +1,13 @@
+{
+  "name": "billing-platform",
+  "private": true,
+  "type": "module",
+  "description": "Legacy billing and invoicing services on one Postgres database.",
+  "scripts": {
+    "billing": "node services/billing/server.mjs",
+    "invoicing": "node services/invoicing/server.mjs"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
+  }
+}
