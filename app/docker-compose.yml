@@ -1,0 +1,23 @@
+name: billing-release
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: release
+      POSTGRES_PASSWORD: release
+      POSTGRES_DB: billing
+    ports:
+      - "54329:5432"
+    volumes:
+      - release-data:/var/lib/postgresql/data
+      - ./db/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./fixtures/seed.sql:/docker-entrypoint-initdb.d/02-seed.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U release -d billing"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+volumes:
+  release-data:

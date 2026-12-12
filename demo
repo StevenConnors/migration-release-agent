@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
+FIXTURE="${1:-expand-amount-cents}"
+ENV_NAME="${2:-release}"
+
+case "$FIXTURE" in
+  *[!a-z0-9-]*)
+    echo "Fixture name must be lowercase letters, numbers, and hyphens." >&2
+    exit 1
+    ;;
+esac
+case "$ENV_NAME" in
+  release|prod) ;;
+  *)
+    echo "Environment must be release or prod." >&2
+    exit 1
+    ;;
+esac
+
+cd "$ROOT/migration-release-agent"
+npx --no-install agent-sdk tool call deploy_release --dir . \
+  --input "{\"fixture\":\"${FIXTURE}\",\"environment\":\"${ENV_NAME}\"}"
