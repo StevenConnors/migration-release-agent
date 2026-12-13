@@ -89,7 +89,7 @@ for (const service of ["billing", "invoicing"]) {
         await request("PATCH", "/inv%201", { amount_dollars: input });
         await check(dollars, cents);
       }
-      for (const invalid of [1.1, null, "NaN", "10000000000.00"]) {
+      for (const invalid of [1.1, null, "NaN", "10000000000.00", "1e2"]) {
         await request("PATCH", "/inv%201", { amount_dollars: invalid }, 400);
       }
       await check("9999999999.99", "999999999999");
@@ -99,6 +99,11 @@ for (const service of ["billing", "invoicing"]) {
       assert.deepEqual(await request("GET"), [
         { ...invoice, amount_dollars: mode === "cents" ? "12.00" : "9999999999.99" },
       ]);
+      await request("POST", "", { ...invoice, id: "exponent", amount_dollars: " 1e2 " }, 201);
+      assert.equal((await request("GET")).find(row => row.id === "exponent").amount_dollars, "100.00");
+      for (const value of [" NaN ", "Infinity", "not money", {}, null]) {
+        await request("POST", "", { ...invoice, id: "invalid", amount_dollars: value }, 400);
+      }
       if (mode === "cents") {
         await db.query("UPDATE invoices SET amount_cents = NULL");
         await request("GET", "", undefined, 500);

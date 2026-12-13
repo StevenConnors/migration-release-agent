@@ -35,11 +35,11 @@ export function startService(name, defaultPort) {
       const patch = req.method === "PATCH" && /^\/invoices\/([^/?]+)$/.exec(req.url);
       if (patch || (req.method === "POST" && req.url === "/invoices")) {
         const body = await readJson(req);
-        // Keep accepting JSON numbers on legacy POSTs. The new PATCH route
-        // requires decimal text. PostgreSQL normalizes both representations.
+        // Let PostgreSQL parse legacy numeric text (including exponents).
+        // numeric(12,2) accepts NaN, but it cannot be represented as cents.
         const amount = body?.amount_dollars;
-        if (!isDecimal(amount) && (patch || !Number.isFinite(amount))) {
-          return send(res, 400, { error: "amount_dollars must be a decimal string" });
+        if (patch ? !isDecimal(amount) : !isPostAmount(amount)) {
+          return send(res, 400, { error: "invalid amount_dollars" });
         }
         if (patch) {
           const id = decodeURIComponent(patch[1]);
@@ -57,7 +57,7 @@ export function startService(name, defaultPort) {
       }
       send(res, 404, { error: "not found" });
     } catch (error) {
-      if (error instanceof SyntaxError || error instanceof URIError || error.code === "22003") {
+      if (error instanceof SyntaxError || error instanceof URIError || ["22003", "22P02"].includes(error.code)) {
         return send(res, 400, { error: "invalid request or amount out of range" });
       }
       send(res, 500, { error: error instanceof Error ? error.message : String(error) });
@@ -81,6 +81,10 @@ export function startService(name, defaultPort) {
 
 function isDecimal(amount) {
   return typeof amount === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(amount);
+}
+
+function isPostAmount(amount) {
+  return Number.isFinite(amount) || (typeof amount === "string" && !/nan|inf/i.test(amount));
 }
 
 function send(res, status, body) {
