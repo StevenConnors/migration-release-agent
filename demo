@@ -2,9 +2,17 @@
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 
-[ -d "$ROOT/migration-release-agent/node_modules" ] || (cd "$ROOT/migration-release-agent" && npm ci --silent)
+ensure_deps() {
+  dir="$1"
+  marker="$dir/node_modules/.package-lock.json"
+  if [ ! -f "$marker" ] || [ "$dir/package-lock.json" -nt "$marker" ]; then
+    (cd "$dir" && npm ci --silent)
+  fi
+}
+
+ensure_deps "$ROOT/migration-release-agent"
 (cd "$ROOT/migration-release-agent" && ./node_modules/.bin/tsx scripts/app-checkout.ts)
-[ -d "$ROOT/.app-checkout/app/node_modules" ] || (cd "$ROOT/.app-checkout/app" && npm ci --silent)
+ensure_deps "$ROOT/.app-checkout/app"
 
 [ "$#" -gt 0 ] || set -- all
 case "$1" in

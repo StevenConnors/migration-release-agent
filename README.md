@@ -6,6 +6,10 @@ The agent reviews **any open, non-draft, non-fork pull request** on [`StevenConn
 
 **Core trust boundary:** The model investigates, rehearses, and proposes; deterministic code validates every Postgres AST rule, line citation, shadow probe, parity check, and DDL transition. Production is hard-closed, and the agent has no tool to approve, merge, push, or deploy.
 
+- **One-command run (no API key required):** `./demo migration` (end-to-end rollout under live traffic) or `./demo all` (19-fixture structural gate scorecard)
+- **Short submission write-up (1–2 pages) + built vs. design-only:** [`WRITEUP.md`](./WRITEUP.md)
+- **Protocol design brief:** [`DESIGN.md`](./DESIGN.md)
+
 ---
 
 ## High-Level Two-Repo Architecture
@@ -147,7 +151,15 @@ flowchart TD
 
 ### Run the Rollout Console or Live PR Listener
 
-Requires **Node 22.13+**, **npm**, and **PostgreSQL 16** (Docker Compose or local Postgres server binaries; port `54329` reserved). Start with `APP_DIR` and `RELEASE_DATABASE_URL` unset. The first run clones [`demo-db-migration`](https://github.com/StevenConnors/demo-db-migration) into `.app-checkout/` at the commit pinned in `migration-release-agent/bot/lib/app-source.ts`.
+#### Cloud Agent environment setup
+
+- **Runtime:** **Node.js 22.13+** (never Bun — `@grok/agent-sdk` requires Node) and **npm**. `libpg-query` ships as pure WASM, so no C++ build toolchain is required. `./demo` automatically runs `npm ci` when dependencies are missing or out of date.
+- **Target app checkout:** On first run, `./demo` clones [`StevenConnors/demo-db-migration`](https://github.com/StevenConnors/demo-db-migration) into `.app-checkout/` at the commit pinned in `migration-release-agent/bot/lib/app-source.ts` (requires outbound GitHub access, or set `APP_DIR` to an existing pinned checkout). Start with `APP_DIR` and `RELEASE_DATABASE_URL` unset for the default isolated flow.
+- **PostgreSQL 16 (port `54329`):** Automatically started by `.app-checkout/app/scripts/release-db.sh` using Docker Compose when a Docker daemon is running, or a private local Postgres cluster from system binaries. On a Linux Cloud Agent VM without Docker or Postgres, install Postgres once:
+  ```sh
+  sudo apt-get update && sudo apt-get install -y postgresql
+  ```
+- **Credentials:** `./demo migration`, `./demo all`, `npm test`, `npm run check`, `npx agent-sdk validate`, `npx agent-sdk tool call`, and `npx agent-sdk eval --list` need **no API key**. Running fresh model turns (`./demo migration --live --ui`, `npx agent-sdk dev`, `npx agent-sdk eval`, or `npx agent-sdk serve --cursor-events`) requires a Cursor credential (`npx agent-sdk login`, `CURSOR_API_KEY`, `CURSOR_API_KEY_FILE`, or `CURSOR_SERVICE_ACCOUNT_KEY`).
 
 ```sh
 # 1. Headless end-to-end rollout replay (real PostgreSQL 16 + live HTTP traffic, no API key needed)
@@ -242,6 +254,13 @@ npx agent-sdk validate --dir . # Agent SDK manifest, tool, hook, and channel val
 
 ---
 
+## Built & Working vs. Design-Only
+
+- **Built & working (verified end-to-end against Postgres 16):** Two-repo GitHub PR intake (`bot/channels/github.ts` with KV CAS dedupe), 5 typed tools (`inspect_change`, `read_repo_file`, `rehearse_migration`, `propose_change`, `classify_migration`), Postgres 16 WASM AST classifier (`libpg-query`), ephemeral shadow Postgres 16 rehearsal with rolled-back domain probes, 2 observe-only hooks (`GITHUB_POST_REVIEW=1` idempotent PR comments + 1-click inline suggestions; `activity.ts` timeline + mode-`0600` handoff bundles), human-gated rollout console (`./demo migration`) with continuous live HTTP traffic, write-fenced parity guard, fault injection, canary cutover & reversible rollback, standalone 9-stage structural release gate (`./demo all`), GitHub Actions CI, 7 Agent SDK evals, and **153 passing tests** in `npm test`.
+- **Design-only / next hardening:** Production-scale sanitized snapshot rehearsal, additional reviewed rollout adapters beyond `invoice-cents`, automated legacy contract discovery from `pg_stat_statements`, authenticated GitHub Environment approval bindings, self-hosted VPC worker for private DB reach, and `prod` / `contract`-phase drop promotion.
+
+See [`WRITEUP.md`](./WRITEUP.md) for the full 1–2 page architecture write-up, rollout metrics, and built vs. design-only matrix.
+
 ## Remaining Limitations & Future Hardening
 
 | Area | Current State | Path to Production |
@@ -265,5 +284,7 @@ npx agent-sdk validate --dir . # Agent SDK manifest, tool, hook, and channel val
 | `migration-release-agent/scripts/` | Rollout console, handoff resolver (`handoff.ts`), dynamic candidate verifier (`candidate.ts`), live HTTP traffic harness, and `./demo` CLI (`gate.ts`). |
 | `migration-release-agent/test/` | Classifier, pipeline, generalization, shadow rehearsal, GitHub feedback, KV locking, and handoff test suites. |
 | `demo` | Top-level entrypoint for `./demo migration`, `./demo all`, `./demo status`, and `./demo reset`. |
+| `WRITEUP.md` | Short 1–2 page submission write-up (problem, architecture, trade-offs, rollout metrics, built vs. design-only). |
+| `DESIGN.md` | Deep-dive release protocol and invariant design brief. |
 
-See [`migration-release-agent/README.md`](migration-release-agent/README.md) for SDK CLI commands and [`DESIGN.md`](DESIGN.md) for the design brief.
+See [`migration-release-agent/README.md`](migration-release-agent/README.md) for SDK CLI commands, [`WRITEUP.md`](WRITEUP.md) for the submission write-up, and [`DESIGN.md`](DESIGN.md) for the protocol brief.
