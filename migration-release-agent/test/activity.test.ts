@@ -136,6 +136,33 @@ test("live progress follows the session event log under the state root without r
   assert.equal(followSessionEvents(join(root, "missing"), 0, () => assert.fail()).stop(), 0);
 });
 
+test("live progress prints parallel tools once each when a later request finishes first", async t => {
+  const root = mkdtempSync(join(tmpdir(), "state-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const dir = join(root, "sessions", "ses_par");
+  mkdirSync(dir, { recursive: true });
+  const log = join(dir, "events.ndjson");
+  const read = (callId: string, path: string) => ({ callId, toolName: "read", args: { path } });
+  const result = (callId: string, at: string) => ({
+    type: "action.result", at, data: { callId, output: { totalLines: 1 }, isError: false },
+  });
+  const requested = {
+    type: "actions.requested", at: "2026-12-13T09:00:01.000Z",
+    data: { calls: [read("a", "app/db/schema.sql"), read("b", "app/services/http.mjs")] },
+  };
+  const write = (events: unknown[]) => writeFileSync(log, events.map(e => JSON.stringify(e) + "\n").join(""));
+  const lines: string[] = [];
+  const follow = followSessionEvents(root, Date.now() - 1000, line => lines.push(line));
+  t.after(() => follow.stop());
+  write([requested, result("b", "2026-12-13T09:00:01.100Z")]);
+  await new Promise(resolve => setTimeout(resolve, 900));
+  write([requested, result("b", "2026-12-13T09:00:01.100Z"), result("a", "2026-12-13T09:00:01.400Z")]);
+  assert.equal(follow.stop(), 2);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^\[agent\] 01 read ✓ \(100ms\) · Read app\/services\/http\.mjs/);
+  assert.match(lines[1], /^\[agent\] 02 read ✓ \(400ms\) · Read app\/db\/schema\.sql/);
+});
+
 test("console escapes hostile strings from the record and labels replay without a timeline", async () => {
   const html = readFileSync(new URL("../scripts/review.html", import.meta.url), "utf8");
   const script = html.slice(html.indexOf("<script>") + 8, html.lastIndexOf("</script>"));

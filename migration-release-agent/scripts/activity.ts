@@ -191,7 +191,8 @@ export function formatActivity(a: Activity) {
 // the state root while the turn runs; the --trace file is written only at the end.
 export function followSessionEvents(stateRoot: string, since: number, print: (line: string) => void) {
   let file: string | undefined;
-  let printed = 0;
+  // Calls are in request order but can finish in any order.
+  const printed = new Set<string>();
   const find = () => {
     if (!existsSync(stateRoot)) return undefined;
     const found = readdirSync(stateRoot, { recursive: true, encoding: "utf8" })
@@ -205,16 +206,18 @@ export function followSessionEvents(stateRoot: string, since: number, print: (li
     try {
       file ??= find();
       if (!file) return;
-      const done = callsFromEvents(parseTrace(readFileSync(file, "utf8"))).filter(c => c.completed !== undefined);
-      for (; printed < done.length; printed++) {
-        const c = done[printed];
+      const done = callsFromEvents(parseTrace(readFileSync(file, "utf8")))
+        .filter(c => c.completed !== undefined && !printed.has(c.callId!))
+        .sort((a, b) => (a.completed || 0) - (b.completed || 0));
+      for (const c of done) {
+        printed.add(c.callId!);
         const took = c.completed! - (c.requested ?? NaN);
-        print(stepLine({ ...describe(c), ...took >= 0 ? { durationMs: Math.round(took) } : {} }, printed + 1));
+        print(stepLine({ ...describe(c), ...took >= 0 ? { durationMs: Math.round(took) } : {} }, printed.size));
       }
     } catch { /* progress is cosmetic */ }
   };
   const timer = setInterval(tick, 700).unref();
-  return { stop() { clearInterval(timer); tick(); return printed; } };
+  return { stop() { clearInterval(timer); tick(); return printed.size; } };
 }
 
 export type ActivityView = { mode: "live" | "recorded" | "imported" | "replay"; label: string; record: Activity | null };
