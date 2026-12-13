@@ -109,8 +109,8 @@ test("continuous traffic through every stage: zero errors, real service modes, u
   assert.equal(revert.invoices, traffic.length);
   assert.equal(revert.verified, traffic.length);
   assert(traffic.some(([, v]) => v.startsWith("-")), "credit notes");
-  assert(traffic.some(([, v]) => ["25000000.00", "9999999999.99", "-25000000.00"].includes(v)), "large amounts");
   const entries = await journal(url);
+  assert(entries.some(e => ["25000000.00", "9999999999.99", "-25000000.00"].includes(e.amount)), "large amounts");
   assert(entries.some(e => e.kind === "update" && e.status === "acked"), "updates");
   assert(entries.every(e => e.status === "acked"), "every write was acknowledged");
   for (const service of ["billing", "invoicing"] as const) {
@@ -159,7 +159,7 @@ test("an interrupted resume neither loses nor double-counts traffic writes", asy
   assert.deepEqual(traffic!.recovered, { verified: 1, absent: 1 });
   assert.equal(traffic!.errors, 0);
   const entries = await journal(url);
-  assert.deepEqual(entries.filter(e => e.invoice.startsWith("tr-9000")).map(e => e.status), ["verified", "absent"]);
+  assert.deepEqual(entries.filter(e => e.kind === "create" && e.invoice.startsWith("tr-9000")).map(e => e.status), ["verified", "absent"]);
   const created = entries.filter(e => e.kind === "create" && e.status !== "absent").map(e => e.invoice);
   const counted = Object.keys(expected).filter(isTraffic);
   assert.deepEqual(counted.sort(), [...new Set(created)].sort());
