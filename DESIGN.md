@@ -10,7 +10,7 @@ The schema permits $25,000,000, or 2,500,000,000 cents. That exceeds the maximum
 
 The SDK reviewer receives the business objective and numbered source excerpts. It must connect the schema and proposed units with a business example and the shared handler behind both service entry points. It submits replacement SQL, rollout decisions, findings with checked citations and a plan. Unsupported proposals return a tool error so the model can revise them. A structured artifact is the handoff, not free-form instructions sent to a database.
 
-The prototype deliberately restricts the answer space. The agent can propose a **nullable signed bigint** and select dual writes. The operator supplies a reviewed adapter, not arbitrary model-generated application code. The runner verifies the inspection and adapter hash for imported artifacts. A passing check means this particular recipe worked on this workload; it does not establish that the model inferred every dependency. The original gate alone, the saved proposal replay and a fresh model turn are three distinct experiments.
+The prototype deliberately restricts the answer space. The agent can propose a **nullable signed bigint** and select dual writes. The operator supplies a reviewed adapter (`migration-release-agent/adapters/invoice-cents/`), not arbitrary model-generated application code or pre-baked target-repo flags. The runner verifies the inspection and adapter hash for imported artifacts. A passing check means this particular recipe worked on this workload; it does not establish that the model inferred every dependency. The original gate alone, the saved proposal replay and a fresh model turn are three distinct experiments.
 
 ## Release protocol
 

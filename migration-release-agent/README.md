@@ -30,6 +30,8 @@ Only the pinned exercise revision works in this GitHub runner. Omit `--github` f
 | `scripts/candidate.ts`, `scripts/rollout.ts` | Bind the trusted release to a proposal and guard each transition. |
 | `bot/lib/money.ts` | Conversion experiments, batch worker and parity. |
 | `bot/lib/traffic.ts` | Service processes, rolling deploys and the bounded traffic generator with its write-ahead ledger and metrics. |
+| `adapters/invoice-cents/` | Operator-reviewed dual-write/cents rollout adapter (`amounts.mjs`, `server.mjs`) and fallback legacy contract. |
+| `fixtures/prs/` | 19 gate-classifier migration fixtures and `release-train.txt` for `./demo all`. |
 | `scripts/gate.ts` | The CLI behind `../demo`. |
 | `test/` | Classifier unit tests and pipeline tests against Postgres. |
 

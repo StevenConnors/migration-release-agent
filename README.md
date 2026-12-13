@@ -62,7 +62,7 @@ These older commands use the configured `billing` database. **`all` and `reset` 
 ./demo all
 ```
 
-That resets release, runs all 19 incoming migrations in the app's `app/prs/` in order, and prints a scorecard. It exits non-zero if any migration lands differently than its first line says it should.
+That resets release, runs all 19 incoming migrations in `migration-release-agent/fixtures/prs/` in order, and prints a scorecard. It exits non-zero if any migration lands differently than its first line says it should.
 
 ```text
 fixture                             phase         expect  result    stopped at
@@ -132,7 +132,7 @@ Every result lists all nine stages with `passed`, `failed`, or `skipped`, so a r
 
 | Stage | What it checks |
 | --- | --- |
-| classify | Each statement against the expand allowlist and the release app's contract (`app/services/legacy-queries.mjs`). It returns rollback SQL for an expand and a remedy for each refusal. |
+| classify | Each statement against the expand allowlist and the release app's legacy contract (`app/services/legacy-queries.mjs` or the operator-reviewed fallback in `migration-release-agent/adapters/invoice-cents/legacy-contract.mjs`). It returns rollback SQL for an expand and a remedy for each refusal. |
 | target | Only `release`. |
 | lock | A Postgres advisory lock, so two pull requests cannot deploy at once. |
 | ledger | `schema_migrations` in the release database stores id, checksum, and SQL. A retry is a no-op. A file edited after apply is refused. |
@@ -190,8 +190,8 @@ Still open:
 
 | Path | Role |
 | --- | --- |
-| `.app-checkout/` | Git-ignored checkout of [demo-db-migration](https://github.com/StevenConnors/demo-db-migration) at the commit pinned in `migration-release-agent/bot/lib/app-source.ts`: the mock billing platform with schema, seed, both services, the legacy query contract and 19 incoming migrations. `./demo` creates it and refuses one with local changes. |
-| `migration-release-agent/` | The agent: classifier, pipeline, tools, skill, evals, and tests. See `migration-release-agent/README.md`. |
+| `.app-checkout/` | Git-ignored checkout of [demo-db-migration](https://github.com/StevenConnors/demo-db-migration) at the commit pinned in `migration-release-agent/bot/lib/app-source.ts`: the mock billing platform with schema, seed, both services, and legacy queries. `./demo` creates it and refuses one with local changes. |
+| `migration-release-agent/` | The agent: classifier, pipeline, tools, skill, evals, gate fixtures (`fixtures/prs/`), reviewed rollout adapter (`adapters/invoice-cents/`), and tests. See `migration-release-agent/README.md`. |
 | `demo` | One command for the scorecard, a single migration, status, or reset. |
 
 The agent's model never decides that a migration is safe. Classification, the stages, and the apply are code. The model chooses which tool to call and explains the result, including the remedy and the rollback.
