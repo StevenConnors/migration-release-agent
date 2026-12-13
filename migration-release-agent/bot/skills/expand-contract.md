@@ -1,29 +1,17 @@
 ---
-description: Use when a pull request contains a database migration that might go to release. Covers the categories, the remedies, and the release stages.
+description: Investigate a proposed migration against actual application behavior and prepare an expand/contract review.
 ---
 
-# Expand / contract release gate
+# Expand / contract review
 
-1. Find the migration folder under `app/prs/` (one `migration.sql` per pull request).
-2. Call `classify_migration` with the fixture name.
-3. When `deployable` is false, stop. For each statement that is not `expand`, report its category, reason, and remedy. Do not call `deploy_release`.
-4. When `deployable` is true, call `deploy_release` with the fixture name and `environment: "release"`.
-5. Read `stages` in order. Report the first stage that failed and its detail. When every stage passed, delegate the rollback note to `rollback-scribe`.
-6. Never set `environment` to `prod`.
+Use only `inspect_change` for the proposed PR and source evidence. A playground investigation is a local scenario, not a live GitHub review.
 
-## Categories
+1. Follow each service entry point through the common HTTP code and query definitions. Which operations and wire formats must keep working? Cite the inspected `app/path:line` for each link in the chain.
+2. Compare the entire representable domain, not only the seed rows. Calculate boundaries in the proposed units. Trace a real compatibility example through each proposed statement. Distinguish checks on historical rows from enforcement on new inserts, updates and backfill.
+3. Design the narrowest compatible expansion. Supply the complete replacement DDL in `propose_change` as one `ALTER TABLE … ADD COLUMN …;` statement, without comments or Markdown. Decide whether the new representation needs a sign and how both versions can coexist. Explain the decisions using the inspected evidence.
+4. Describe the application transition separately: which reads and writes change, how conversions stay exact, the order of rollout, restartable data movement, parity checks and criteria for switching readers. State how to roll back safely at each point. Defer destructive cleanup to separate review.
+5. Stage the proposal only. The host pairs supported decisions with a reviewed adapter. Never claim that the release controller has run from a successful `propose_change` result.
 
-| Category | Meaning |
-| --- | --- |
-| expand | Additive and safe while the release app runs. Deployable. |
-| contract | Removes, renames, or tightens something the release app uses. |
-| backfill | Changes data. Belongs in a batched job, not a migration. |
-| locking | Blocks writes or rewrites the table. |
-| unverifiable | Procedural or unsupported SQL the gate cannot reason about. |
-| structure | The file is shaped wrong, such as a concurrent index mixed with other DDL. |
+## Explicit fixture or draft reviews
 
-## Stages after classify
-
-`target` refuses prod. `lock` allows one deploy at a time. `ledger` skips a migration already applied and refuses one edited after apply. `drift` refuses when release no longer matches baseline plus ledger. `rehearse` applies the migration to a shadow copy, checks the schema, runs the release app's queries, and rehearses the rollback. `apply` runs in one transaction with a lock timeout. `verify` checks the schema, runs the release app's queries, and boots both services.
-
-A failure before `apply` means release was not touched. A `retryable` failure (busy table, another deploy) can be retried unchanged.
+Use `classify_migration` only. An expand is structurally additive, not proof of compatibility. Flag contract changes that remove or tighten existing behavior, backfills that belong in a separate job, blocking DDL, unverifiable SQL or invalid migration structure. Explain each refusal and remedy.
