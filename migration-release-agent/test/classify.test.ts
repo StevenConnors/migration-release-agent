@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import path from "node:path";
 import { describe, test } from "node:test";
-import { appRoot, listFixtures, readReleaseTrain } from "../bot/lib/app-root.js";
+import { listFixtures, readFixture, readReleaseTrain } from "../bot/lib/app-root.js";
 import { classifyMigration, type Category } from "../bot/lib/classify.js";
 
 const contract = { invoices: ["id", "customer_name", "amount_dollars", "tax_exempt"] };
@@ -138,7 +136,7 @@ describe("fixtures", () => {
 
   for (const stop of readReleaseTrain()) {
     test(`${stop.fixture} classifies as ${stop.expect}`, async () => {
-      const sql = readFileSync(path.join(appRoot(), "prs", stop.fixture, "migration.sql"), "utf8");
+      const { sql } = readFixture(stop.fixture);
       const header = /^-- Expect: (deploy|refuse)(?: \((\w+)\))?/m.exec(sql);
       assert.ok(header, "missing '-- Expect:' header");
       assert.equal(header[1], stop.expect);

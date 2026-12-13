@@ -34,7 +34,7 @@ async function releaseTrain(): Promise<number> {
   const listed = new Set(train.map((stop) => stop.fixture));
   const missing = listFixtures().filter((name) => !listed.has(name));
   if (missing.length > 0) {
-    console.error(`Not in prs/release-train.txt: ${missing.join(", ")}`);
+    console.error(`Not in fixtures/prs/release-train.txt: ${missing.join(", ")}`);
     return 1;
   }
 
@@ -68,7 +68,7 @@ function summaryLine(fixture: string, result: GateResult): string {
 function usage(): number {
   console.error([
     "usage:",
-    "  ./demo <fixture> [release|prod]   run the release gate for app/prs/<fixture>",
+    "  ./demo <fixture> [release|prod]   run the release gate for fixtures/prs/<fixture>",
     "  ./demo all                        reset release and run the whole release train",
     "  ./demo status                     ledger, pending migrations, and drift",
     "  ./demo reset                      reset release to the baseline",

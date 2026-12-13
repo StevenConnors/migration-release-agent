@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod/v4";
-import { appRoot } from "../bot/lib/app-root.js";
+import { adapterDir, appRoot } from "../bot/lib/app-root.js";
 import { appSource } from "../bot/lib/app-source.js";
 import { agentActivity, followSessionEvents, formatActivity, modelId, parseTrace } from "./activity.js";
 import {
@@ -130,7 +130,7 @@ export function candidate(github = false, artifact?: string) {
     ...sources.map(file => excerpt(file, github ? git("show", `${request.baseSha}:${file}`) : local(file))),
   ];
   checkCitations(findings, evidence);
-  const adapter = local("app/services/amounts.mjs");
+  const adapter = readFileSync(path.join(adapterDir("invoice-cents"), "amounts.mjs"), "utf8");
   if (artifact) {
     const pin = github ? request : null;
     if (input.inspectionId !== digest(JSON.stringify({ pin, evidence })) ||
@@ -143,8 +143,8 @@ export function candidate(github = false, artifact?: string) {
     `--- a/${migrationPath}`, `+++ b/${migrationPath}`, "@@ -1,2 +1 @@",
     ...incomingSql.trimEnd().split("\n").map(line => `-${line}`), `+${sql}`, "",
   ].join("\n");
-  const files = [...sources, "app/fixtures/seed.sql", "app/services/amounts.mjs"];
-  const hash = digest(JSON.stringify({ request, evidence, sql, findings, files: files.map(local) }));
+  const files = [...sources, "app/fixtures/seed.sql"];
+  const hash = digest(JSON.stringify({ request, evidence, sql, findings, adapter, files: files.map(local) }));
   return { request, repository, github, imported: !!artifact, hash, sql, findings, patch, adapter, incomingSql };
 }
 export type Candidate = ReturnType<typeof candidate>;

@@ -8,7 +8,7 @@ const Input = z
     fixture: z
       .string()
       .optional()
-      .describe("Folder name under app/prs, such as expand-amount-cents."),
+      .describe("Folder name under fixtures/prs, such as expand-amount-cents."),
     sql: z.string().optional().describe("Draft SQL to review. Cannot be deployed; deploy reads the file."),
   })
   .refine((value) => Boolean(value.fixture) !== Boolean(value.sql), {

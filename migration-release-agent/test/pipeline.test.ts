@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { cpSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, before, beforeEach, describe, test } from "node:test";
 import type pg from "pg";
-import { appRoot, loadLegacy, type Legacy } from "../bot/lib/app-root.js";
+import { appRoot, fixturesRoot, loadLegacy, type Legacy } from "../bot/lib/app-root.js";
 import { connect, ensureServer, releaseUrl, withClient, withDatabase } from "../bot/lib/db.js";
 import { readLedger, resetRelease } from "../bot/lib/ledger.js";
 import { rehearse, runReleaseGate, withShadow, type GateResult } from "../bot/lib/pipeline.js";
@@ -89,15 +89,22 @@ describe("release gate against Postgres", () => {
   test("a migration edited after it was applied is refused", async (t) => {
     if (!available) return t.skip("release database unreachable");
     await gate("expand-amount-cents");
-    writeFileSync(path.join(root, "prs/expand-amount-cents/migration.sql"),
-      "ALTER TABLE invoices ADD COLUMN amount_cents bigint;\n");
+    const customPrs = path.join(root, "prs");
+    const hadPrs = existsSync(customPrs);
+    const target = path.join(customPrs, "expand-amount-cents", "migration.sql");
+    mkdirSync(path.dirname(target), { recursive: true });
+    writeFileSync(target, "ALTER TABLE invoices ADD COLUMN amount_cents bigint;\n");
     try {
       const result = await gate("expand-amount-cents");
       assert.equal(result.deployed, false);
       assert.equal(stage(result, "ledger")?.status, "failed");
       assert.match(result.reason, /changed after it was applied/);
     } finally {
-      cpSync(path.join(source, "prs/expand-amount-cents/migration.sql"), path.join(root, "prs/expand-amount-cents/migration.sql"));
+      if (hadPrs) {
+        cpSync(path.join(fixturesRoot(), "expand-amount-cents", "migration.sql"), target);
+      } else {
+        rmSync(customPrs, { recursive: true, force: true });
+      }
     }
   });
 

@@ -45,9 +45,11 @@ export async function bootServices(appRoot: string, databaseUrl: string): Promis
   try {
     for (const service of SERVICES) {
       const port = await freePort();
+      const env: NodeJS.ProcessEnv = { ...process.env, PORT: String(port), DATABASE_URL: databaseUrl };
+      delete env.INVOICE_MODE;
       const child = spawn(process.execPath, [path.join(appRoot, service.script)], {
         cwd: appRoot,
-        env: { ...process.env, PORT: String(port), DATABASE_URL: databaseUrl },
+        env,
         stdio: ["ignore", "ignore", "pipe"],
       });
       let stderr = "";

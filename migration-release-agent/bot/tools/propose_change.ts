@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { defineTool } from "@grok/agent-sdk/tools";
-import { appRoot } from "../lib/app-root.js";
+import { adapterDir } from "../lib/app-root.js";
 import {
   checkCitations, currentPull, digest, incomingSql, inspection, migrationPath, proposalInput,
   repository, reviewKey, validateProposal,
@@ -28,13 +28,13 @@ export default defineTool({
 
     // Package the operator's reviewed adapter as text only after the model
     // chooses it. It is never input evidence or code supplied by the PR.
-    const contents = await readFile(path.join(appRoot(), "services/amounts.mjs"), "utf8");
+    const contents = await readFile(path.join(adapterDir("invoice-cents"), "amounts.mjs"), "utf8");
     const summary = {
       sql, findings, plan: input.plan, signedCents: input.signedCents, dualWrite: input.dualWrite,
       source: pin ? "github" : "playground", repository,
       pullNumber: pin?.pullNumber ?? null, baseSha: pin?.baseSha ?? null, headSha: pin?.headSha ?? null,
       inspectionId, migrationPath,
-      adapter: { path: "app/services/amounts.mjs", sha256: digest(contents) },
+      adapter: { path: "adapters/invoice-cents/amounts.mjs", sha256: digest(contents) },
     };
     const proposal = { ...summary, evidence, incomingSql, adapter: { ...summary.adapter, contents } };
     const artifact = await ctx.artifacts.tag({

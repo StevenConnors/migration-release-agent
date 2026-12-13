@@ -4,7 +4,7 @@ import { once } from "node:events";
 import path from "node:path";
 import { performance } from "node:perf_hooks";
 import type pg from "pg";
-import { appRoot } from "./app-root.js";
+import { adapterDir, appRoot } from "./app-root.js";
 import { connect, databaseName } from "./db.js";
 import { cents } from "./money.js";
 
@@ -13,10 +13,17 @@ type Mode = "legacy" | "dual" | "cents";
 export type Modes = Record<Service, Mode>;
 
 async function spawnService(url: string, service: Service, mode: Mode) {
+  const isLegacy = mode === "legacy";
   const root = appRoot();
-  const child = fork(path.join(root, "services", service, "server.mjs"), {
-    cwd: root,
-    env: { DATABASE_URL: url, INVOICE_MODE: mode, PORT: "0" },
+  const adapter = adapterDir("invoice-cents");
+  const script = isLegacy
+    ? path.join(root, "services", service, "server.mjs")
+    : path.join(adapter, "server.mjs");
+  const child = fork(script, {
+    cwd: isLegacy ? root : adapter,
+    env: isLegacy
+      ? { DATABASE_URL: url, PORT: "0" }
+      : { DATABASE_URL: url, INVOICE_MODE: mode, SERVICE_NAME: service, PORT: "0" },
     execArgv: [],
     stdio: "ignore",
   });
