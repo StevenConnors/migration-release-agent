@@ -135,11 +135,11 @@ function github() {
     readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")));
   const head = entry(migrationPath, file.sha, incomingSql);
   const rest = {
-    pulls: { get: async () => ({ data: pull }) },
-    repos: {
-      async compareCommitsWithBasehead(args: unknown) {
-        assert.deepEqual(args, { ...repo, basehead: `${pull.base.sha}...${pull.head.sha}` });
-        return { data: { files: [file] } };
+    pulls: {
+      get: async () => ({ data: pull }),
+      async listFiles(args: unknown) {
+        assert.deepEqual(args, { ...repo, pull_number: pull.number, per_page: 2 });
+        return { data: [file] };
       },
     },
     git: {
@@ -208,6 +208,10 @@ test("GitHub rejects other repositories, forks, mixed or modified files, symlink
   file.sha = "d".repeat(40);
   assert.equal(await dispatch(), null);
   file.sha = head.sha;
+  const listed = file.filename;
+  file.filename = "app/migrations/other.sql";
+  assert.equal(await dispatch(), null);
+  file.filename = listed;
   assert.ok(await dispatch());
   head.mode = "120000";
   await assert.rejects(call(inspect, ctx), /Unexpected file/);

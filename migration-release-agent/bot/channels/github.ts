@@ -29,11 +29,13 @@ export default githubChannel({
     const key = reviewKey(pin);
     const { kv } = ctx.host;
     if (await kv.get(key)) return null;
-    const { data } = await gh.rest.repos.compareCommitsWithBasehead({
-      ...repo, basehead: `${pin.baseSha}...${pin.headSha}`,
+    // The Cursor GitHub read token can list a pull request's files. Comparing
+    // the two commits needs a permission that token does not have.
+    const { data: files } = await gh.rest.pulls.listFiles({
+      ...repo, pull_number: pin.pullNumber, per_page: 2,
     });
-    const file = data.files?.[0];
-    if (data.files?.length !== 1 || file?.status !== "added" ||
+    const file = files[0];
+    if (files.length !== 1 || file?.status !== "added" ||
         file.filename !== migrationPath || file.sha !== incomingBlob) return null;
 
     // Prefer an atomic claim. Plain KV can race, so tagging is also idempotent.
