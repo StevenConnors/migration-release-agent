@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Invoice migration · Release review</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f8;color:#192731;font:15px/1.5 system-ui,sans-serif}
+header{background:#132836;color:white}
+header>div,main{max-width:1160px;margin:auto;padding:0 28px}
+header>div,.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header>div{min-height:62px;font-size:16px;font-weight:650}
+header span{color:#bfd0d9;font-size:13px;font-weight:450}
+header .mode{margin-left:auto;background:#284352;padding:5px 11px;border-radius:5px}
+svg{width:25px;color:#5be0bf}
+main{padding-top:26px;padding-bottom:32px}
+a{color:#136155;text-decoration:none;font-weight:600}
+a:hover{text-decoration:underline}
+small,.label{font:600 11px/1.4 system-ui;letter-spacing:1.2px;text-transform:uppercase;color:#657684}
+h1{font-size:30px;line-height:1.2;letter-spacing:-1.2px;margin:7px 0}
+h2{font-size:22px;line-height:1.25;letter-spacing:-.55px;margin:12px 0 6px}
+h3{font-size:15px;margin:0}
+p{margin:5px 0;color:#516473}
+code,pre,td{font:13px/1.6 ui-monospace,monospace}
+.right{margin-left:auto}
+.path{display:flex;list-style:none;padding:0;margin:22px 0;gap:7px}
+.path li{flex:1;border-top:3px solid #d7dfe5;padding:8px 0 0;color:#647686;font-size:13px;font-weight:600}
+.path .passed,.path .active{border-color:#10876d;color:#076954}
+.path .active{border-color:#185bc1;color:#185bc1}
+.path .stop{border-color:#b23d28;color:#b23d28}
+.grid{display:grid;grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr);gap:18px;align-items:start}
+article,aside,details{background:white;border:1px solid #dce3e7;border-radius:12px;overflow:hidden}
+article{padding:24px}
+.badge{display:inline-flex;align-items:center;gap:7px;background:#e5f5ef;color:#12644e;font-size:12px;font-weight:650;border-radius:5px;padding:4px 9px}
+.blue{color:#1956ad;background:#eaf2ff}
+.red{color:#a63820;background:#ffede9}
+.badge:before{content:'';height:6px;width:6px;background:currentColor;border-radius:50%}
+pre{background:#142936;color:#deedf6;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:7px;margin:12px 0}
+pre.good{color:#96f1ca}
+.probe{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
+.probe div{padding:12px;background:#fff3ed;color:#943c21;font-size:13px;border-radius:7px}
+.probe strong{display:block;font-size:16px;margin-bottom:4px}
+.check{display:flex;gap:10px;align-items:baseline;margin:10px 0;font-size:14px}
+.check b{color:#0a815f}
+.check.error,.error{color:#a63820}
+.actions{border-top:1px solid #e2e7eb;padding-top:18px;margin-top:18px}
+button{font:600 14px system-ui;cursor:pointer;padding:12px 17px;background:#08765e;color:white;border:none;border-radius:7px}
+button:hover{background:#075440}
+button.secondary{color:#384f61;background:#edf1f5}
+button.secondary:hover{background:#dee8ee}
+button:disabled{opacity:.65;cursor:wait}
+.stats{display:flex;margin:18px 0;gap:25px}
+.stats strong{display:block;font-size:26px;letter-spacing:-1px}
+aside>.row{padding:15px 18px}
+table{border-collapse:collapse;width:100%}
+td,th{padding:5px 17px;text-align:right;border-top:1px solid #edf0f3;font-variant-numeric:tabular-nums}
+td:first-child,th:first-child{text-align:left}
+th{background:#f6f8fa;font-size:12px;color:#657684;font-weight:550}
+tr.focus{background:#e5f5ef;color:#075d4c;font-weight:bold}
+tr.bad{background:#ffede9;color:#a63820}
+aside p{font-size:13px;padding:10px 18px;border-top:1px solid #edf0f3}
+details{margin-top:14px;padding:13px 18px;font-size:14px}
+summary{cursor:pointer;font-weight:600}
+#error:empty{display:none}
+#error{margin:14px 0;padding:12px;background:#ffede9}
+@media(max-width:790px){.grid{display:flex;flex-direction:column}article,aside{width:100%}header>div,main{padding:15px}.path li{font-size:11px}.probe{display:block}.probe div{margin:6px 0}header .mode{margin:0}}
+</style>
+<header><div>
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3.5"/><path d="M3 5v14c0 5 18 5 18 0V5M3 12c0 5 18 5 18 0"/></svg>
+Migration Engineer <span>/ &nbsp; Mock release</span>
+<span class="mode" id="mode"></span><span class="badge">Live PostgreSQL</span>
+</div></header>
+<main>
+<div id="view"></div>
+<div id="error" class="error" role="alert"></div>
+</main>
+<script>
+const byId = id => document.getElementById(id);
+const esc = v => String(v).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const pages = {
+ incoming:[0,'Request received','Will the existing invoices fit?','The developer proposes two additive statements. Test the conversion against credit notes and large invoices before changing release.'],
+ reviewed:[1,'2 defects reproduced','Use signed 64-bit cents','The proposed schema passes the SQL gate. PostgreSQL exposes two failures when we try to move real values.'],
+ paused:[2,'Checkpoint saved','Backfill paused after batch 1','The expansion is committed. Resume from a fresh connection with a new credit arriving during the interruption.'],
+ ready:[3,'Parity verified','Ready for read cutover','The worker is idempotent. Compare both representations again before switching either service.'],
+ blocked:[3,'Cutover blocked','A one-cent difference stopped rollout','The injected error changed a credit from −$15.00 to −$14.99. Repair only this known test fault.'],
+ switched:[4,'Cutover verified','Both services read cents','The wire format is unchanged. Prove the switch is reversible with the invoice created after cutover.'],
+ reverted:[5,'Recovery verified','Dollar reads restored. No invoices lost.','The new column stays in place. Both services keep writing dollars and cents; destructive cleanup is a separate decision.']
+};
+const controls = {
+ incoming:[['investigate','Run shadow rehearsal →']],
+ reviewed:[['approve','Approve mock release →']],
+ paused:[['resume','Resume with live write →']],
+ ready:[['fault','Inject 1¢ mismatch'],['cutover','Approve read cutover →']],
+ blocked:[['repair','Repair & recheck →']],
+ switched:[['revert','Revert reads to dollars']],
+ reverted:[]
+};
+const progress = {investigate:'Testing on shadow…',approve:'Rolling out writers…',resume:'Resuming backfill…',fault:'Checking parity…',repair:'Checking parity…',cutover:'Verifying both services…',revert:'Verifying recovery…'};
+function render({id,input,current,history,invoices}) {
+ const s=current.state, stage=s.stage, [step,badge,title,description]=pages[stage];
+ const [blocked,reviewed]=[stage==='blocked',stage==='reviewed'];
+ const readers=stage==='switched'?'Cents':'Dollars';
+ const revision=input.request.headSha.slice(0,8);
+ const report=s.report;
+ const count=invoices.filter(r=>r.amount_cents!==null).length;
+ const metrics=step<2?'':`<div class="stats">
+ <div><small>Populated</small><strong>${count} / ${invoices.length}</strong></div>
+ <div><small>Batches</small><strong>${s.batches}</strong></div>
+ <div><small>Mismatches</small><strong class="${blocked?'error':''}">${report?report.mismatches+report.missing+report.unexpected:'—'}</strong></div></div>`;
+ const probe=reviewed?`<div class="probe"><div><strong>Credit rejected</strong>${esc(s.probes.credit)}</div><div><strong>Integer overflow</strong>${esc(s.probes.overflow)}</div></div>
+ <small>Replacement SQL</small><pre class="good">${esc(input.sql)}</pre>`:'';
+ const table=invoices.map(row=>`<tr class="${row.id==='credit'&&blocked?'bad':row.id===(step>=4?'after':step===3&&!blocked?'during':'credit')?'focus':''}"><td>${esc(row.id)}</td><td>${esc(row.amount_dollars)}</td><td>${esc(row.amount_cents??'—')}</td></tr>`).join('');
+ byId('mode').textContent=input.imported?'Imported SDK proposal':'Saved proposal · replay';
+ byId('view').innerHTML=`
+ <div class="row"><a target="_blank" rel="noopener" href="https://github.com/${input.repository}/pull/${input.request.pullNumber}">${input.repository} &nbsp; #${input.request.pullNumber} ↗</a>
+ <code class="right">${input.github?'GitHub head verified':'Offline fixture'} · ${revision}</code></div>
+ <h1>Move invoice amounts from dollars to cents</h1>
+ <p>Billing &nbsp; / &nbsp; Invoicing &nbsp; · &nbsp; Keep existing clients and signed credits working.</p>
+ <ol class="path">${['Request','Review','Backfill','Parity','Cutover','Recovery'].map((name,i)=>`<li class="${i<step?'passed':i===step?blocked?'stop':'active':''}">${i<step?'✓':'0'+(i+1)} &nbsp;${name}</li>`).join('')}</ol>
+ <div class="grid"><section><article aria-live="polite">
+ <span class="badge ${blocked?'red':step===0||step===2?'blue':''}">${badge}</span>
+ <h2>${title}</h2><p>${description}</p>
+ ${step===0?`<pre>${esc(input.incomingSql.trim())}</pre><p>8 test invoices · 2 consumers · no release changes yet</p>`:''}
+ ${probe}${metrics}
+ ${s.checks.map(x=>`<div class="check ${blocked?'error':''}"><b>${blocked?'!':'✓'}</b><span>${esc(x)}</span></div>`).join('')}
+ <div class="row actions">${controls[stage].map(([action,name])=>`<button data-action="${action}" class="${action==='fault'?'secondary':''}">${name}</button>`).join('')||'<span class="badge">Run complete</span>'}
+ <a class="right" href="/run" download="${id}.json">Evidence ↓</a></div>
+ </article>
+ ${step>0?`<details><summary>Candidate · ${input.hash.slice(0,10)} &nbsp; / &nbsp; Findings and code</summary>
+ ${input.findings.map(f=>`<p>${esc(f)}</p>`).join('')}<pre>${esc(input.patch)}</pre><small>Reviewed application adapter</small><pre>${esc(input.adapter)}</pre></details>`:''}
+ <details><summary>Release log · ${history.length} events</summary>${history.map(e=>`<p>${e.seq} · ${esc(e.action)} → ${esc(e.state.stage)} &nbsp; ${esc(e.state.checks.join(' '))}</p>`).join('')}<code>${id}</code></details>
+ </section><aside><div class="row"><h3>Invoice ledger</h3><span class="badge right">${readers} reads</span></div>
+ <table><thead><tr><th>Invoice</th><th>Dollars</th><th>Cents</th></tr></thead><tbody>${table}</tbody></table>
+ <p>${step<2?'Legacy schema · no cents column':'Dual writes · billing + invoicing'}</p></aside></div>`;
+ document.querySelectorAll('[data-action]').forEach(btn=>btn.onclick=async()=>{
+   const action=btn.dataset.action;
+   document.querySelectorAll('button').forEach(b=>b.disabled=true);
+   btn.textContent=progress[action];
+   await load({action,seq:current.seq,hash:input.hash});
+ });
+}
+async function load(body){
+ try {
+   const response=await fetch('/run',body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{});
+   const data=await response.json();
+   if(!response.ok) throw new Error(data.error);
+   render(data);
+ } catch(e) {
+   byId('error').textContent=e.message+' Refresh to inspect the last checkpoint.';
+ }
+}
+load();
+</script>
+</html>

@@ -5,11 +5,16 @@ ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 [ -d "$ROOT/app/node_modules" ] || (cd "$ROOT/app" && npm ci --silent)
 [ -d "$ROOT/migration-release-agent/node_modules" ] || (cd "$ROOT/migration-release-agent" && npm ci --silent)
 
-case "${1:-all}" in
+[ "$#" -gt 0 ] || set -- all
+case "$1" in
+  migration)
+    shift
+    cd "$ROOT/migration-release-agent"
+    exec ./node_modules/.bin/tsx scripts/migration.ts "$@"
+    ;;
   all|status|reset) COMMAND="$1" ;;
   *) COMMAND="deploy" ;;
 esac
-[ "$#" -gt 0 ] || set -- all
 [ "$COMMAND" = "deploy" ] || shift
 
 cd "$ROOT/migration-release-agent"
