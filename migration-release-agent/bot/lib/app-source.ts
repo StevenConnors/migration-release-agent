@@ -3,6 +3,6 @@
 export const appSource = {
   repository: "StevenConnors/demo-db-migration",
   pullNumber: 2,
-  baseSha: "681b518f0a7a033d1f5b0fb44ae917daf5975b4a",
-  headSha: "5888e8c31ff42a6fe0d2d44d70d9d4345feee543",
+  baseSha: "97e666430c7b30f17846d83a615837beb932da7c",
+  headSha: "a2c8141eefa2c321bfdbcc557833c444d2971ce8",
 } as const;

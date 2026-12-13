@@ -184,7 +184,7 @@ describe("rehearsal catches what a classifier miss would let through", () => {
   test("a drop hidden in a DO block", async (t) => {
     if (!available) return t.skip("release database unreachable");
     const { problems } = await shadowRehearse([
-      "DO $$ BEGIN EXECUTE 'ALTER TABLE invoices DROP COLUMN amount_' || 'dollars'; END $$",
+      "DO $$ BEGIN EXECUTE 'ALTER TABLE invoices DROP COLUMN amount_' || 'dollars CASCADE'; END $$",
     ]);
     assert.ok(problems.some((p) => p.includes("Column invoices.amount_dollars was removed")), problems.join("\n"));
     assert.ok(problems.some((p) => p.startsWith("Release app query broke")));

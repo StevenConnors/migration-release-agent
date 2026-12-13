@@ -23,7 +23,7 @@ test("the traffic ledger counts a write without a response only when the databas
       ["tr-d", "9999999999.99", "999999999999"], ["tr-f", "3.00", "300"], ["tr-g", "9.00", "900"], ["tr-h", "4.00", null],
     ];
     for (const [invoice, dollars, value] of rows) {
-      await c.query("INSERT INTO invoices VALUES ($1, 'Traffic', $2, false, $3)", [invoice, dollars, value]);
+      await c.query("INSERT INTO invoices (id, customer_name, amount_dollars, tax_exempt, amount_cents) VALUES ($1, 'Traffic', $2, false, $3)", [invoice, dollars, value]);
     }
     const entries = [
       ["tr-a", "create", "25000000.00", "acked"],
@@ -49,11 +49,11 @@ test("the traffic ledger counts a write without a response only when the databas
       "acked", "acked", "verified", "acked", "absent", "verified", "absent", "acked", "sent", "acked", "superseded", "acked", "acked",
     ]);
     // The changed row and the unbackfilled row fail parity; a lookalike row without a journal entry is unexpected.
-    await c.query("INSERT INTO invoices VALUES ('tr-99999', 'Forged', 1.00, false, 100)");
+    await c.query("INSERT INTO invoices (id, customer_name, amount_dollars, tax_exempt, amount_cents) VALUES ('tr-99999', 'Forged', 1.00, false, 100)");
     const report = await parity(c, { ...current.state.expected, ...settled.ledger });
     assert.deepEqual([report.missing, report.mismatches, report.unexpected], [0, 2, 1]);
     // A late commit of a timed-out create is verified on the next pass, once.
-    await c.query("INSERT INTO invoices VALUES ('tr-e', 'Traffic', 5.00, false, 500)");
+    await c.query("INSERT INTO invoices (id, customer_name, amount_dollars, tax_exempt, amount_cents) VALUES ('tr-e', 'Traffic', 5.00, false, 500)");
     const again = await settleLedger(c);
     assert.equal(again.ledger["tr-e"], "5.00");
     assert.deepEqual(again.recovered, { verified: 1, absent: 0 });
