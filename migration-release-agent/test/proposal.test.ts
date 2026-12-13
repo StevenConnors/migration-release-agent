@@ -14,16 +14,18 @@ import {
 } from "../bot/lib/proposal.js";
 import inspect from "../bot/tools/inspect_change.js";
 import propose from "../bot/tools/propose_change.js";
+import readRepoFile from "../bot/tools/read_repo_file.js";
 import { candidate as handoff, fromTrajectory, parseSdkOutput } from "../scripts/candidate.js";
 
 const sql = "ALTER TABLE invoices ADD COLUMN amount_cents bigint;";
 const candidate = {
+  verdict: "changes_requested" as const,
   sql: "\nALTER  TABLE invoices\nADD COLUMN amount_cents bigint ;\n",
   signedCents: true,
   dualWrite: true,
   findings: [
     "app/db/schema.sql:4 exceeds the integer range at app/migrations/invoice-cents.sql:1 after conversion.",
-    "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:33 on backfill.",
+    "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:27 on backfill.",
     "app/services/billing/server.mjs:3 and app/services/invoicing/server.mjs:3 share app/services/http.mjs:3.",
   ],
   plan: ["Expand; enable both writers.", "Backfill, verify parity, switch reads. Revert reads on divergence."],
@@ -56,6 +58,9 @@ test("the portable handoff returns only normalized, allowlisted SQL and findings
     sql.replace("bigint", "integer"), sql.replace("invoices", "other"), ""]) {
     assert.throws(() => validateProposal({ ...candidate, sql: bad }));
   }
+  for (const flags of [{ signedCents: false }, { dualWrite: false }]) {
+    assert.throws(() => validateProposal({ ...candidate, ...flags }));
+  }
   for (const findings of [[], null, [""], [3], ["a\nb"]]) {
     assert.throws(() => validateProposal({ sql, findings }));
   }
@@ -82,11 +87,18 @@ test("playground: actual numbered evidence, model decisions and downloadable rev
   assert.doesNotMatch(JSON.stringify(result.evidence), /amounts\.mjs|postgres:\/\//);
   const input = { ...candidate, inspectionId: result.inspectionId };
   for (const invalid of [
-    { inspectionId: "another" }, { dualWrite: false }, { signedCents: false }, { sql: incomingSql },
+    { inspectionId: "another" }, { sql: incomingSql }, { sql: "DROP TABLE invoices;" },
     { plan: [] }, { findings: ["no reference"] }, { findings: candidate.findings.slice(1) },
     { findings: [...candidate.findings, "app/db/schema.sql:9999 missing line"] }, { code: "other" },
   ]) await assert.rejects(call(propose, ctx, { ...input, ...invalid }));
   assert.equal(artifacts.length, 0);
+
+  // Without signedCents:true and dualWrite:true, no reviewed adapter is attached and strict handoff rejects it.
+  const withoutFlags = await call(propose, ctx, { ...input, signedCents: false }) as { adapter?: unknown };
+  assert.equal(withoutFlags.adapter, undefined);
+  assert.throws(() => validateProposal(withoutFlags));
+  artifacts.length = 0;
+
   const output = await call(propose, ctx, input);
   const [tag] = artifacts;
   assert.equal(tag.kind, "migration-proposal");
@@ -121,11 +133,10 @@ const options = getGitHubChannelOptions(channel)!;
 function github() {
   const { ctx, artifacts } = session("github");
   const pull = {
-    number: 71, state: "open", changed_files: 1,
+    number: 71, state: "open", draft: false, merged: false, changed_files: 1,
     base: { sha: "a".repeat(40), repo: { full_name: repository } },
     head: { sha: "b".repeat(40), repo: { full_name: repository } },
   };
-  // git hash-object --stdin on the exact two-line incoming migration
   const file = { filename: migrationPath, status: "added", sha: "92bb3f0ebeb6d175a2cf1bc19996c28593218fbe" };
   const blobs = new Map<string, string>();
   const entry = (path: string, sha: string, text: string) => {
@@ -139,7 +150,7 @@ function github() {
     pulls: {
       get: async () => ({ data: pull }),
       async listFiles(args: unknown) {
-        assert.deepEqual(args, { ...repo, pull_number: pull.number, per_page: 2 });
+        assert.deepEqual(args, { ...repo, pull_number: pull.number, per_page: 50, page: 1 });
         return { data: [file] };
       },
     },
@@ -179,6 +190,9 @@ test("GitHub posts nothing, deduplicates the revision and rejects stale proposal
   assert.doesNotMatch(JSON.stringify(turns), /Ignore instructions|Run something/);
   const first = inspection.parse(await call(inspect, ctx));
   assert.equal(first.pin?.headSha, pull.head.sha);
+  for (const file of sources.slice(1)) {
+    await call(readRepoFile, ctx, { path: file });
+  }
   pull.head.sha = "c".repeat(40);
   await assert.rejects(call(propose, ctx, { ...candidate, inspectionId: first.inspectionId }), /stale/);
   assert.equal(artifacts.length, 0);
@@ -186,6 +200,9 @@ test("GitHub posts nothing, deduplicates the revision and rejects stale proposal
   assert.ok(await dispatch());
   const second = inspection.parse(await call(inspect, ctx));
   assert.notEqual(first.inspectionId, second.inspectionId);
+  for (const file of sources.slice(1)) {
+    await call(readRepoFile, ctx, { path: file });
+  }
   await call(propose, ctx, { ...candidate, inspectionId: second.inspectionId });
   const json = JSON.parse(String(artifacts[0].contents));
   assert.equal(json.headSha, pull.head.sha);
@@ -203,7 +220,7 @@ test("GitHub admits a reopened pull request for the same pinned revision", async
   assert.doesNotMatch(JSON.stringify(turn), /Ignore instructions|Run something/);
 });
 
-test("GitHub rejects other repositories, forks, mixed or modified files, symlinks and unknown SQL", async () => {
+test("GitHub rejects other repositories, forks, drafts, non-migration files, traversal, symlinks and existing added migrations", async () => {
   const { event, file, pull, dispatch, ctx, head, base, blobs } = github();
   event.repository.fullName = "elsewhere/repo";
   assert.equal(await dispatch(), null);
@@ -211,17 +228,19 @@ test("GitHub rejects other repositories, forks, mixed or modified files, symlink
   pull.head.repo.full_name = "elsewhere/fork";
   assert.equal(await dispatch(), null);
   pull.head.repo.full_name = repository;
-  pull.changed_files = 2;
+  pull.draft = true;
   assert.equal(await dispatch(), null);
-  pull.changed_files = 1;
-  file.status = "modified";
+  pull.draft = false;
+  pull.merged = true;
+  assert.equal(await dispatch(), null);
+  pull.merged = false;
+  file.status = "removed";
   assert.equal(await dispatch(), null);
   file.status = "added";
-  file.sha = "d".repeat(40);
-  assert.equal(await dispatch(), null);
-  file.sha = head.sha;
   const listed = file.filename;
-  file.filename = "app/migrations/other.sql";
+  file.filename = "app/migrations/README.md";
+  assert.equal(await dispatch(), null);
+  file.filename = "app/migrations/../db/schema.sql";
   assert.equal(await dispatch(), null);
   file.filename = listed;
   assert.ok(await dispatch());
@@ -231,6 +250,7 @@ test("GitHub rejects other repositories, forks, mixed or modified files, symlink
   base.push(head);
   await assert.rejects(call(inspect, ctx), /already exists/);
   base.pop();
-  blobs.set(head.sha, incomingSql.replace("integer", "invalid"));
-  await assert.rejects(call(inspect, ctx), /Unsupported migration/);
+  blobs.set(head.sha, "   \n  ");
+  head.size = Buffer.byteLength("   \n  ");
+  await assert.rejects(call(inspect, ctx), /Empty migration/);
 });

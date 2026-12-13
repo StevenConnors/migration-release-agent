@@ -22,10 +22,14 @@ const classificationSchema = z.object({
 });
 
 const probeResultSchema = z.object({
-  name: z.string(),
+  name: z.string().optional(),
+  label: z.string().optional(),
   ok: z.boolean(),
   detail: z.string().optional(),
   error: z.string().optional(),
+  rowCount: z.number().int().nonnegative().optional(),
+  code: z.string().optional(),
+  constraint: z.string().optional(),
 });
 
 const rehearsalSchema = z.object({
@@ -370,9 +374,13 @@ function formatDeterministicChecks(review: ReviewFeedback): string[] {
         lines.push(`- ${sanitizeMarkdownText(probe)}`);
       } else {
         const status = probe.ok ? "PASS" : "FAIL";
-        const extra = probe.error ?? probe.detail;
+        const label = probe.label ?? probe.name ?? "probe";
+        const extra =
+          probe.error ??
+          probe.detail ??
+          (probe.rowCount !== undefined ? `${probe.rowCount} row(s)` : undefined);
         const suffix = extra ? ` — ${sanitizeMarkdownText(extra)}` : "";
-        lines.push(`- **${status}** \`${sanitizeMarkdownText(probe.name)}\`${suffix}`);
+        lines.push(`- **${status}** \`${sanitizeMarkdownText(label)}\`${suffix}`);
       }
     }
   }

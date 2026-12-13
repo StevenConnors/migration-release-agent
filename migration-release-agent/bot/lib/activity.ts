@@ -147,9 +147,11 @@ export function describe({ toolName, args, output, isError }: Call): Step {
     const out = z.object({
       ok: z.boolean().optional(),
       passed: z.boolean().optional(),
+      skipped: z.boolean().optional(),
       phase: z.string().optional(),
       problems: z.array(z.unknown()).optional(),
       probes: z.union([z.array(z.unknown()), z.record(z.string(), z.unknown())]).optional(),
+      probeResults: z.array(z.unknown()).optional(),
       checks: z.array(z.unknown()).optional(),
     }).safeParse(result);
     const hasFields = out.success && (
@@ -158,6 +160,7 @@ export function describe({ toolName, args, output, isError }: Call): Step {
       out.data.phase !== undefined ||
       out.data.problems !== undefined ||
       out.data.probes !== undefined ||
+      out.data.probeResults !== undefined ||
       out.data.checks !== undefined
     );
     if (isError || !hasFields) {
@@ -165,13 +168,15 @@ export function describe({ toolName, args, output, isError }: Call): Step {
     }
     const d = out.data;
     const passed = d.ok ?? d.passed ?? ((d.problems?.length ?? 0) === 0);
-    const verdict = passed ? "ok" : "failed";
+    const verdict = d.skipped ? "skipped" : passed ? "ok" : "failed";
     const problemCount = d.problems?.length;
-    const probeCount = Array.isArray(d.probes)
-      ? d.probes.length
-      : d.probes
-        ? Object.keys(d.probes).length
-        : undefined;
+    const probeCount = Array.isArray(d.probeResults)
+      ? d.probeResults.length
+      : Array.isArray(d.probes)
+        ? d.probes.length
+        : d.probes
+          ? Object.keys(d.probes).length
+          : undefined;
     const parts = [
       `Rehearsal ${verdict}`,
       ...(d.phase ? [`phase ${clip(d.phase, 40)}`] : []),
@@ -194,7 +199,7 @@ export function describe({ toolName, args, output, isError }: Call): Step {
 
   if (toolName === "propose_change") {
     const out = z.object({
-      sql: z.string().optional(),
+      sql: z.string().nullable().optional(),
       findings: z.array(z.string()),
       plan: z.array(z.string()),
       signedCents: z.boolean().optional(),

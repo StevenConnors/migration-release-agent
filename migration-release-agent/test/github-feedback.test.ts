@@ -19,6 +19,7 @@ import {
 import { incomingSql, migrationPath, repository, reviewKey, sources } from "../bot/lib/proposal.js";
 import inspect from "../bot/tools/inspect_change.js";
 import propose from "../bot/tools/propose_change.js";
+import readRepoFile from "../bot/tools/read_repo_file.js";
 
 const BASE_SHA = "e90c884852bb6e0ecc396942bb64b1d9172ae159";
 const HEAD_SHA = "6bae87536327373a133d9f024142032a7f3d4353";
@@ -604,7 +605,9 @@ test("propose_change KV handoff flows cleanly into the github-feedback hook", as
     },
   };
 
-  await kv.put(reviewKey({ pullNumber: 2, baseSha: BASE_SHA, headSha: HEAD_SHA }), fileSha);
+  await kv.put(reviewKey({ pullNumber: 2, baseSha: BASE_SHA, headSha: HEAD_SHA }), {
+    files: [{ filename: migrationPath, status: "added", sha: fileSha }],
+  });
 
   const toolCtx = {
     session: { id: "sess_e2e", channelId: "github", continuationKey: `cont:github-pr:${repository}#2` },
@@ -617,15 +620,19 @@ test("propose_change KV handoff flows cleanly into the github-feedback hook", as
   } as unknown as ToolContext;
 
   const inspected = await inspect.execute!({} as never, toolCtx) as { inspectionId: string };
+  for (const filePath of sources.filter((s) => s !== "app/db/schema.sql")) {
+    await readRepoFile.execute!({ path: filePath } as never, toolCtx);
+  }
   await propose.execute!(
     {
       inspectionId: inspected.inspectionId,
+      verdict: "changes_requested",
       sql: SAFE_SQL,
       signedCents: true,
       dualWrite: true,
       findings: [
         "app/db/schema.sql:4 exceeds the integer range at app/migrations/invoice-cents.sql:1 after conversion.",
-        "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:33 on backfill.",
+        "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:27 on backfill.",
         "app/services/billing/server.mjs:3 and app/services/invoicing/server.mjs:3 share app/services/http.mjs:3.",
       ],
       plan: [

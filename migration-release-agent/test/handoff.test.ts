@@ -7,7 +7,7 @@ import type { HookContext } from "@grok/agent-sdk/hooks";
 import type { SessionEvent } from "@grok/agent-sdk";
 import activityHook from "../bot/hooks/activity.js";
 import { activityRecord } from "../bot/lib/activity.js";
-import { appRoot } from "../bot/lib/app-root.js";
+import { adapterDir, appRoot } from "../bot/lib/app-root.js";
 import { appSource } from "../bot/lib/app-source.js";
 import {
   digest, excerpt, incomingSql, migrationPath, repository, sources, validateProposal,
@@ -26,14 +26,14 @@ function makeProposal(overrides: Record<string, unknown> = {}) {
     excerpt(migrationPath, incomingSql),
     ...sources.map((file) => excerpt(file, local(file))),
   ];
-  const adapterContents = local("app/services/amounts.mjs");
+  const adapterContents = readFileSync(join(adapterDir("invoice-cents"), "amounts.mjs"), "utf8");
   const pin = { pullNumber, baseSha, headSha };
   const inspectionId = digest(JSON.stringify({ pin, evidence }));
   return {
     sql: "ALTER TABLE invoices ADD COLUMN amount_cents bigint;",
     findings: [
       "app/db/schema.sql:4 exceeds the integer range at app/migrations/invoice-cents.sql:1 after conversion.",
-      "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:33 on backfill.",
+      "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:27 on backfill.",
       "app/services/billing/server.mjs:3 and app/services/invoicing/server.mjs:3 share app/services/http.mjs:3.",
     ],
     plan: ["Expand; enable both writers.", "Backfill, verify parity, switch reads. Revert reads on divergence."],
@@ -46,7 +46,7 @@ function makeProposal(overrides: Record<string, unknown> = {}) {
     headSha,
     inspectionId,
     migrationPath,
-    adapter: { path: "app/services/amounts.mjs", sha256: digest(adapterContents), contents: adapterContents },
+    adapter: { path: "adapters/invoice-cents/amounts.mjs", sha256: digest(adapterContents), contents: adapterContents },
     evidence,
     incomingSql,
     ...overrides,

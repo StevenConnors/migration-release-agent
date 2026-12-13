@@ -17,7 +17,7 @@ const request = { pullNumber, baseSha, headSha };
 const saved = {
   sql: "ALTER TABLE invoices ADD COLUMN amount_cents bigint;",
   findings: [
-    "app/migrations/invoice-cents.sql:2 would reject the credit note at app/services/legacy-queries.mjs:33 during backfill.",
+    "app/migrations/invoice-cents.sql:2 would reject the credit note at app/services/legacy-queries.mjs:27 during backfill.",
     "app/db/schema.sql:4 permits $25,000,000. Its 2,500,000,000 cents exceed the integer at app/migrations/invoice-cents.sql:1.",
     "app/services/billing/server.mjs:3 and app/services/invoicing/server.mjs:3 use app/services/http.mjs:3. Update the shared writer before switching either reader.",
   ],

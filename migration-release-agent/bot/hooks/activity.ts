@@ -5,7 +5,12 @@ import { parseGitHubPrContinuationKey } from "@grok/agent-sdk/channels/github";
 import { defineHook, type HookContext } from "@grok/agent-sdk/hooks";
 import type { SessionEvent } from "@grok/agent-sdk";
 import { activityFromEvents, callsFromEvents, parseTrace, type TraceEvent } from "../lib/activity.js";
-import { validateProposal } from "../lib/proposal.js";
+import {
+  classificationSummary,
+  proposalInput,
+  validateProposal,
+  validateReviewProposal,
+} from "../lib/proposal.js";
 
 function safeSegment(value: string): string {
   const cleaned = value.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "");
@@ -162,8 +167,20 @@ async function recordTurn(event: SessionEvent, ctx: HookContext) {
     proposal = synthesized;
   }
 
-  // Only persist a handoff bundle if the proposal passes the strict boundary.
-  validateProposal(proposal);
+  // Only persist a handoff bundle if the proposal passes validation.
+  if (typeof proposal.verdict === "string") {
+    const parsedProposal = proposalInput.parse(proposal);
+    const parsedClassification = classificationSummary.safeParse(proposal.classification);
+    if (typeof proposal.incomingSql === "string" && parsedClassification.success) {
+      await validateReviewProposal(parsedProposal, {
+        incomingSql: proposal.incomingSql,
+        incomingClassification: parsedClassification.data,
+        legacyContract: {},
+      });
+    }
+  } else {
+    validateProposal(proposal);
+  }
 
   const channel = ctx.channel?.id || ctx.session.channelId || "unknown";
   const pullNumber = pullNumberFrom(proposal, ctx.session.continuationKey);

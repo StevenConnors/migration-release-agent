@@ -1,3 +1,4 @@
+import * as z from "zod/v4";
 import { parseGitHubPrContinuationKey } from "@grok/agent-sdk/channels/github";
 import { defineHook, type HookContext } from "@grok/agent-sdk/hooks";
 import {
@@ -6,7 +7,20 @@ import {
   reviewFeedbackSchema,
   type FeedbackGitHubClient,
 } from "../lib/github-feedback.js";
-import { inspection, repository as defaultRepository } from "../lib/proposal.js";
+import { repository as defaultRepository } from "../lib/proposal.js";
+
+const storedInspectionSchema = z.object({
+  pin: z.object({
+    pullNumber: z.number().int().positive(),
+    baseSha: z.string(),
+    headSha: z.string(),
+  }).nullable(),
+  incomingSql: z.string().optional(),
+  evidence: z.array(z.object({
+    path: z.string(),
+    lines: z.array(z.object({ line: z.number(), text: z.string() })),
+  })),
+});
 
 type DedupeRecord = {
   artifactId: string | null;
@@ -58,7 +72,7 @@ export async function handleTurnCompleted(_event: unknown, ctx: HookContext): Pr
     }
   }
 
-  const priorInspection = inspection.safeParse(await ctx.host.kv.get(`inspection:${ctx.session.id}`));
+  const priorInspection = storedInspectionSchema.safeParse(await ctx.host.kv.get(`inspection:${ctx.session.id}`));
   const inspectedPin = priorInspection.success ? priorInspection.data.pin : null;
 
   const candidatePaths = getMigrationPaths({
@@ -71,7 +85,8 @@ export async function handleTurnCompleted(_event: unknown, ctx: HookContext): Pr
   const incomingSql = typeof record.incomingSql === "string"
     ? record.incomingSql
     : priorInspection.success
-      ? recoverIncomingSqlFromInspection(priorInspection.data.evidence, candidatePaths)
+      ? priorInspection.data.incomingSql ??
+        recoverIncomingSqlFromInspection(priorInspection.data.evidence, candidatePaths)
       : undefined;
 
   const parsed = reviewFeedbackSchema.safeParse({

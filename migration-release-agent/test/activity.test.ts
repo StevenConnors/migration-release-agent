@@ -22,7 +22,7 @@ const proposal = {
   dualWrite: true,
   findings: [
     "app/db/schema.sql:4 exceeds the integer range at app/migrations/invoice-cents.sql:1 after conversion.",
-    "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:33 on backfill.",
+    "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:27 on backfill.",
     "app/services/billing/server.mjs:3 and app/services/invoicing/server.mjs:3 share app/services/http.mjs:3.",
   ],
   plan: ["Expand; enable both writers.", "Backfill, verify parity, switch reads. Revert reads on divergence."],
@@ -92,7 +92,12 @@ test("activity lists every tool call in order with host-derived summaries and ti
   assert.match(rejected.summary, /Unsupported SQL/);
   assert.deepEqual(rejected.decisions, ["Attempted SQL: ALTER TABLE invoices ADD COLUMN amount_cents integer;"]);
   assert.equal(staged.artifactId, "art_123");
-  assert.deepEqual(staged.decisions, ["SQL: ALTER TABLE invoices ADD COLUMN amount_cents bigint;", "signedCents: true", "dualWrite: true"]);
+  assert.deepEqual(staged.decisions, [
+    "verdict: changes_requested",
+    "SQL: ALTER TABLE invoices ADD COLUMN amount_cents bigint;",
+    "signedCents: true",
+    "dualWrite: true",
+  ]);
   assert.deepEqual(new Set(staged.files), new Set([migrationPath, ...sources]));
   for (const s of a.steps) assert.doesNotMatch(JSON.stringify(s), /\\n/);
   const text = formatActivity(a).split("\n");

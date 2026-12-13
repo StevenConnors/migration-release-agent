@@ -1,74 +1,178 @@
-import { readFile } from "node:fs/promises";
+import { lstat, readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { parseGitHubPrContinuationKey } from "@grok/agent-sdk/channels/github";
 import { defineTool, type ToolContext } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
 import { appRoot } from "../lib/app-root.js";
+import { classifyMigration } from "../lib/classify.js";
 import {
-  currentPull, digest, excerpt, incomingSql, migrationPath, repo, repository, reviewKey, sources,
-  type GitHub,
+  admittedRevision,
+  currentPull,
+  digest,
+  excerpt,
+  incomingSql as defaultIncomingSql,
+  isSafeAppPath,
+  MAX_SOURCE_BYTES,
+  migrationPath as defaultMigrationPath,
+  parseLegacyContract,
+  repo,
+  repository,
+  reviewKey,
+  sources,
+  summarizeClassification,
+  treeAt,
+  type InspectionState,
 } from "../lib/proposal.js";
 
-// Fetch only regular blobs. The contents API alone can follow a symlink.
-async function treeAt(gh: GitHub, ref: string) {
-  const { data } = await gh.rest.git.getTree({ ...repo, tree_sha: ref, recursive: "1" });
-  if (data.truncated) throw new Error("Cannot verify a truncated repository tree.");
-  const tree = new Map(data.tree.map((entry) => [entry.path, entry]));
-  return {
-    has: (file: string) => tree.has(file),
-    async read(file: string, expectedSha?: string) {
-      const entry = tree.get(file);
-      if (entry?.type !== "blob" || entry.mode !== "100644" || !entry.sha ||
-          !entry.size || entry.size > 32_768 || (expectedSha && entry.sha !== expectedSha)) {
-        throw new Error(`Unexpected file at ${ref}: ${file}`);
+async function listLocalAppFiles(root: string): Promise<string[]> {
+  const files: string[] = [];
+  async function walk(dir: string, relPrefix: string) {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      if (entry.name === "node_modules" || entry.name === ".git") continue;
+      const full = path.join(dir, entry.name);
+      const rel = relPrefix ? `${relPrefix}/${entry.name}` : entry.name;
+      const appPath = `app/${rel}`;
+      const stat = await lstat(full);
+      if (stat.isSymbolicLink()) continue;
+      if (stat.isDirectory()) {
+        await walk(full, rel);
+      } else if (stat.isFile() && stat.size > 0 && stat.size <= MAX_SOURCE_BYTES && isSafeAppPath(appPath)) {
+        files.push(appPath);
       }
-      const { data: blob } = await gh.rest.git.getBlob({ ...repo, file_sha: entry.sha });
-      if (blob.sha !== entry.sha || blob.encoding !== "base64" || blob.size !== entry.size) {
-        throw new Error(`Unexpected blob: ${file}`);
-      }
-      return Buffer.from(blob.content, "base64").toString("utf8");
-    },
-  };
+    }
+  }
+  await walk(root, "");
+  return files.sort();
 }
 
-async function readChange(ctx: ToolContext) {
-  if (ctx.session.channelId !== "github") {
-    // Only the known local scenario is available outside GitHub. Read text,
-    // never import the services, even when running from a development checkout.
-    return {
-      pin: null,
-      sql: incomingSql,
-      read: (file: string) => readFile(path.join(appRoot(), file.slice("app/".length)), "utf8"),
-    };
+async function readLocalOptional(root: string, relPath: string): Promise<string | undefined> {
+  try {
+    const text = await readFile(path.join(root, relPath), "utf8");
+    if (!text || Buffer.byteLength(text, "utf8") > MAX_SOURCE_BYTES || text.includes("\0")) return undefined;
+    return text;
+  } catch {
+    return undefined;
   }
+}
 
+async function inspectLocal() {
+  const root = appRoot();
+  const read = (file: string) => readFile(path.join(root, file.slice("app/".length)), "utf8");
+  const [sourceTexts, repoFiles, baseSeedSql] = await Promise.all([
+    Promise.all(sources.map(async (file) => ({ file, text: await read(file) }))),
+    listLocalAppFiles(root),
+    readLocalOptional(root, "fixtures/seed.sql"),
+  ]);
+
+  const byPath = new Map(sourceTexts.map(({ file, text }) => [file, text]));
+  const baseSchemaSql = byPath.get("app/db/schema.sql");
+  const legacyText = byPath.get("app/services/legacy-queries.mjs") ?? "";
+  const legacyContract = parseLegacyContract(legacyText);
+  const classification = summarizeClassification(await classifyMigration(defaultIncomingSql, legacyContract));
+
+  const evidence = [
+    excerpt(defaultMigrationPath, defaultIncomingSql),
+    ...sourceTexts.map(({ file, text }) => excerpt(file, text)),
+  ];
+  const inspectionId = digest(JSON.stringify({ pin: null, evidence }));
+
+  const state: InspectionState = {
+    pin: null,
+    inspectionId,
+    migrationPath: defaultMigrationPath,
+    migrationPaths: [defaultMigrationPath],
+    incomingSql: defaultIncomingSql,
+    classification,
+    repoFiles,
+    evidence,
+    ...(baseSchemaSql ? { baseSchemaSql } : {}),
+    ...(baseSeedSql ? { baseSeedSql } : {}),
+    legacyContract,
+  };
+  return state;
+}
+
+async function inspectGitHub(ctx: ToolContext) {
   const ref = parseGitHubPrContinuationKey(ctx.session.continuationKey ?? "");
   if (!ref || ref.host || ref.owner !== repo.owner || ref.repo !== repo.repo) {
     throw new Error("Expected this demo repository's GitHub pull request session.");
   }
   const gh = await ctx.host.github.getOctokit();
   const pin = await currentPull(gh, ref.number);
-  const blob = pin && await ctx.host.kv.get(reviewKey(pin));
-  if (!pin || typeof blob !== "string" || !blob) throw new Error("No admitted revision for this PR.");
+  const rawAdmitted = pin && (await ctx.host.kv.get(reviewKey(pin)));
+  const parsedAdmitted = admittedRevision.safeParse(rawAdmitted);
+  if (!pin || !parsedAdmitted.success) {
+    throw new Error("No admitted revision for this PR.");
+  }
+
   const [base, head] = await Promise.all([treeAt(gh, pin.baseSha), treeAt(gh, pin.headSha)]);
-  if (base.has(migrationPath)) throw new Error("The migration already exists on the base.");
-  return { pin, sql: await head.read(migrationPath, blob), read: base.read };
+
+  const migrationEntries: Array<{ path: string; sql: string }> = [];
+  for (const file of parsedAdmitted.data.files) {
+    if (file.status === "added" && base.has(file.filename)) {
+      throw new Error(`The migration already exists on the base: ${file.filename}`);
+    }
+    const text = await head.read(file.filename, file.sha);
+    if (!text.trim()) throw new Error(`Empty migration file: ${file.filename}`);
+    migrationEntries.push({ path: file.filename, sql: text });
+  }
+
+  const combinedSql = migrationEntries.map((m) => m.sql).join("\n");
+  if (Buffer.byteLength(combinedSql, "utf8") > MAX_SOURCE_BYTES) {
+    throw new Error("Combined migration SQL exceeds the 32 KiB review limit.");
+  }
+
+  const repoFiles = base.listAppFiles();
+  const baseSchemaSql = base.has("app/db/schema.sql") ? await base.read("app/db/schema.sql") : undefined;
+  const baseSeedSql = base.has("app/fixtures/seed.sql") ? await base.read("app/fixtures/seed.sql") : undefined;
+  const legacyText = base.has("app/services/legacy-queries.mjs")
+    ? await base.read("app/services/legacy-queries.mjs")
+    : "";
+  const legacyContract = parseLegacyContract(legacyText);
+  const classification = summarizeClassification(await classifyMigration(combinedSql, legacyContract));
+
+  const evidence = [
+    ...migrationEntries.map(({ path: p, sql }) => excerpt(p, sql)),
+    ...(baseSchemaSql ? [excerpt("app/db/schema.sql", baseSchemaSql)] : []),
+  ];
+  const inspectionId = digest(JSON.stringify({ pin, evidence }));
+  const migrationPaths = migrationEntries.map((m) => m.path);
+
+  const state: InspectionState = {
+    pin,
+    inspectionId,
+    migrationPath: migrationPaths[0],
+    migrationPaths,
+    incomingSql: combinedSql,
+    classification,
+    repoFiles,
+    evidence,
+    ...(baseSchemaSql ? { baseSchemaSql } : {}),
+    ...(baseSeedSql ? { baseSeedSql } : {}),
+    legacyContract,
+  };
+  return state;
 }
 
 export default defineTool({
-  description: "Read the incoming migration and numbered application evidence from the pinned PR or local playground scenario. No code execution.",
+  description:
+    "Read the incoming migration SQL, structural classification, base repository file list, and initial numbered evidence from the pinned PR or local playground scenario. No code execution.",
   inputSchema: z.strictObject({}),
   effect: "read",
   async execute(_, ctx) {
-    const { pin, sql, read } = await readChange(ctx);
-    if (sql !== incomingSql) throw new Error("Unsupported migration contents. Stop this review.");
-    const evidence = [
-      excerpt(migrationPath, sql),
-      ...await Promise.all(sources.map(async (file) => excerpt(file, await read(file)))),
-    ];
-    const inspectionId = digest(JSON.stringify({ pin, evidence }));
-    const result = { inspectionId, pin, evidence };
-    await ctx.host.kv.put(`inspection:${ctx.session.id}`, result);
-    return { ...result, source: pin ? repository : "local playground scenario" };
+    const state = ctx.session.channelId === "github" ? await inspectGitHub(ctx) : await inspectLocal();
+    await ctx.host.kv.put(`inspection:${ctx.session.id}`, state);
+    return {
+      inspectionId: state.inspectionId,
+      pin: state.pin,
+      migrationPath: state.migrationPath,
+      migrationPaths: state.migrationPaths,
+      incomingSql: state.incomingSql,
+      classification: state.classification,
+      repoFiles: state.repoFiles,
+      evidence: state.evidence,
+      source: state.pin ? repository : "local playground scenario",
+    };
   },
 });
