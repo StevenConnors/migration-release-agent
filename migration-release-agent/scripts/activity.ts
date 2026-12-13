@@ -176,7 +176,7 @@ const seconds = (ms?: number | null) => ms == null ? "" : ms < 1000 ? `${ms}ms` 
 
 export function stepLine(s: Step, n: number) {
   const count = s.kind === "inspect" && s.status === "ok" ? ` ${s.files.length} files` : s.artifactId ? ` artifact ${s.artifactId}` : "";
-  const took = s.durationMs !== undefined ? ` (${seconds(s.durationMs)})` : "";
+  const took = s.durationMs ? ` (${seconds(s.durationMs)})` : "";
   return `[agent] ${String(n).padStart(2, "0")} ${s.tool} ${s.status === "ok" ? "✓" : "✗"}${count}${took} · ${s.summary}`;
 }
 
@@ -213,7 +213,7 @@ export function followSessionEvents(stateRoot: string, since: number, print: (li
       }
     } catch { /* progress is cosmetic */ }
   };
-  const timer = setInterval(tick, 700);
+  const timer = setInterval(tick, 700).unref();
   return { stop() { clearInterval(timer); tick(); return printed; } };
 }
 

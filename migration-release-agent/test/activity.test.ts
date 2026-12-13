@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -10,7 +10,9 @@ import type { ZodType } from "zod/v4";
 import { migrationPath, sources, validateProposal } from "../bot/lib/proposal.js";
 import inspect from "../bot/tools/inspect_change.js";
 import propose from "../bot/tools/propose_change.js";
-import { activityView, agentActivity, callsFromEvents, formatActivity, modelId, parseTrace } from "../scripts/activity.js";
+import {
+  activityView, agentActivity, callsFromEvents, followSessionEvents, formatActivity, modelId, parseTrace,
+} from "../scripts/activity.js";
 import { candidate as handoff, fromTrajectory } from "../scripts/candidate.js";
 
 const proposal = {
@@ -109,6 +111,29 @@ test("activity without trace events keeps order but omits timings; missing traje
   }
   const calls = callsFromEvents(events.filter(e => e.type !== "action.result"));
   assert.ok(calls.every(c => c.completed === undefined));
+});
+
+test("live progress follows the session event log under the state root without repeating steps", async t => {
+  const { events } = await liveRun();
+  const root = mkdtempSync(join(tmpdir(), "state-"));
+  t.after(() => rmSync(root, { recursive: true }));
+  const dir = join(root, "migration-release-agent", "sessions", "ses_abc");
+  mkdirSync(dir, { recursive: true });
+  const log = join(dir, "events.ndjson");
+  const lines: string[] = [];
+  const follow = followSessionEvents(root, Date.now() - 1000, line => lines.push(line));
+  t.after(() => follow.stop());
+  writeFileSync(log, events.slice(0, 7).map(e => JSON.stringify(e) + "\n").join("") + '{"type":"action.res');
+  await new Promise(resolve => setTimeout(resolve, 900));
+  assert.equal(lines.length, 3);
+  assert.match(lines[0], /^\[agent\] 01 read ✓ \(250ms\) · Loaded skill expand-contract/);
+  assert.match(lines[1], /^\[agent\] 02 read ✗ \(250ms\) · Could not read <img/);
+  assert.match(lines[2], /^\[agent\] 03 inspect_change ✓ 6 files \(250ms\)/);
+  writeFileSync(log, events.map(e => JSON.stringify(e) + "\n").join(""));
+  assert.equal(follow.stop(), 5);
+  assert.equal(lines.length, 5);
+  assert.match(lines[4], /^\[agent\] 05 propose_change ✓ artifact art_123/);
+  assert.equal(followSessionEvents(join(root, "missing"), 0, () => assert.fail()).stop(), 0);
 });
 
 test("console escapes hostile strings from the record and labels replay without a timeline", async () => {

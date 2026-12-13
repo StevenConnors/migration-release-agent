@@ -1,5 +1,6 @@
 import { execFileSync, spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod/v4";
 import { appRoot } from "../bot/lib/app-root.js";
@@ -83,12 +84,16 @@ export async function liveProposal() {
   const trace = `.agent-serve/traces/invoice-${stamp}.ndjson`;
   mkdirSync(".agent-serve/traces", { recursive: true });
   console.log(`[agent] Grok SDK turn started · ${modelId} · trace ${trace}`);
-  const progress = followSessionEvents(".agent-serve", stamp, line => console.log(line));
+  // Like the SDK default, a fresh state root outside the repository, but one we
+  // can follow while the turn runs.
+  const stateRoot = mkdtempSync(path.join(tmpdir(), "invoice-sdk-"));
+  const progress = followSessionEvents(stateRoot, stamp, line => console.log(line));
   let stdout: string, printed: number;
   try {
-    stdout = await sdkTurn(sdk, [...args, "--trace", trace]);
+    stdout = await sdkTurn(sdk, [...args, "--state-root", stateRoot, "--trace", trace]);
   } finally {
     printed = progress.stop();
+    rmSync(stateRoot, { recursive: true, force: true });
   }
   const result = parseSdkOutput(stdout);
   const proposal = fromTrajectory(result);

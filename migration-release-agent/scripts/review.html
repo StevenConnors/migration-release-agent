@@ -124,10 +124,13 @@ function activityPanel(view,stage) {
  const a=view.record, open=activityOpen??stage==='incoming';
  const tone={live:'',recorded:'blue'}[view.mode]??'grey';
  const head=a?` · ${esc(a.model)} · ${a.steps.length} tool calls${a.durationMs!=null?' · '+secs(a.durationMs):''}`:'';
+ let idle=0;
  const steps=a?a.steps.map(s=>{
   const [icon,kind]=kinds[s.kind]??kinds.tool, bad=s.status==='error';
-  const when=[s.offsetMs!=null?'+'+secs(s.offsetMs):'',secs(s.durationMs)].filter(Boolean).join(' · ');
-  return `<li class="${bad?'error':s.kind==='skill'||s.kind==='read'?'quiet':''}"><span class="icon">${bad?'!':icon}</span>
+  const when=[s.offsetMs!=null?'+'+secs(s.offsetMs):'',s.durationMs?secs(s.durationMs):''].filter(Boolean).join(' · ');
+  const gap=s.offsetMs!=null&&s.offsetMs-idle>=2000?`<p class="when">Grok reasoned for ${secs(s.offsetMs-idle)}</p>`:'';
+  if(s.offsetMs!=null) idle=Math.max(idle,s.offsetMs+(s.durationMs??0));
+  return `<li class="${bad?'error':s.kind==='skill'||s.kind==='read'?'quiet':''}"><span class="icon">${bad?'!':icon}</span>${gap}
   <div class="row"><b>${esc(s.tool)}</b><span class="badge ${bad?'red':s.kind==='skill'||s.kind==='read'?'blue':''}">${bad?'Error':kind}</span><span class="when">${when}</span></div>
   <p>${esc(s.summary)}</p>${s.files.length?`<div class="files">${s.files.map(f=>`<code>${esc(f)}</code>`).join('')}</div>`:''}
   ${s.decisions.map(d=>`<div class="decision">${esc(d)}</div>`).join('')}${s.artifactId?`<div class="decision">artifact ${esc(s.artifactId)}</div>`:''}</li>`;
