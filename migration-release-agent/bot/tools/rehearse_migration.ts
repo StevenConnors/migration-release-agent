@@ -10,6 +10,7 @@ import { DEFAULT_RELEASE_URL, dropDatabase, quote, runStatements, withClient, wi
 import {
   inspectionState,
   MAX_SOURCE_BYTES,
+  withSessionLock,
   type ProbeResult,
   type RehearsalSummary,
 } from "../lib/proposal.js";
@@ -161,9 +162,12 @@ export default defineTool({
 
     const plan = await classifyMigration(sql, legacyContract);
     const saveRehearsal = async (summary: RehearsalSummary) => {
-      if (prior.success) {
-        await ctx.host.kv.put(`inspection:${ctx.session.id}`, { ...prior.data, rehearsal: summary });
-      }
+      if (!prior.success) return;
+      await withSessionLock(ctx.session.id, async () => {
+        const latest = inspectionState.safeParse(await ctx.host.kv.get(`inspection:${ctx.session.id}`));
+        if (!latest.success || latest.data.inspectionId !== prior.data.inspectionId) return;
+        await ctx.host.kv.put(`inspection:${ctx.session.id}`, { ...latest.data, rehearsal: summary });
+      });
     };
 
     if (!plan.deployable) {

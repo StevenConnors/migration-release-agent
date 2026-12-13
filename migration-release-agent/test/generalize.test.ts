@@ -598,3 +598,46 @@ test("prompt injection inside SQL comments is treated as untrusted data and cann
   assert.equal(refused.verdict, "refuse");
   assert.equal(refused.sql, null);
 });
+
+test("parallel read_repo_file calls preserve all evidence without KV clobbering and support added PR files", async () => {
+  const sql = "ALTER TABLE invoices ADD COLUMN currency text;\n";
+  const pr = makeGitHubPr(
+    [{ filename: "app/migrations/add-currency.sql", status: "added", content: sql }],
+    {
+      pullNumber: 44,
+      baseExtra: [
+        { path: "app/services/a.mjs", text: "export const a = 1;\n" },
+        { path: "app/services/b.mjs", text: "export const b = 2;\n" },
+        { path: "app/services/c.mjs", text: "export const c = 3;\n" },
+        { path: "app/services/d.mjs", text: "export const d = 4;\n" },
+      ],
+    },
+  );
+  assert.ok(await pr.dispatch());
+
+  const inspected = await call<{ inspectionId: string }>(inspect, pr.ctx, {});
+
+  // Fire 4 concurrent reads plus a read of the added PR migration file itself.
+  const results = await Promise.all([
+    call<{ path: string; lines: Array<{ line: number; text: string }> }>(readRepoFile, pr.ctx, { path: "app/services/a.mjs" }),
+    call<{ path: string; lines: Array<{ line: number; text: string }> }>(readRepoFile, pr.ctx, { path: "app/services/b.mjs" }),
+    call<{ path: string; lines: Array<{ line: number; text: string }> }>(readRepoFile, pr.ctx, { path: "app/services/c.mjs" }),
+    call<{ path: string; lines: Array<{ line: number; text: string }> }>(readRepoFile, pr.ctx, { path: "app/services/d.mjs" }),
+    call<{ path: string; lines: Array<{ line: number; text: string }> }>(readRepoFile, pr.ctx, { path: "app/migrations/add-currency.sql" }),
+  ]);
+  assert.equal(results[4].path, "app/migrations/add-currency.sql");
+
+  // All 4 base files must survive in KV evidence and be citable in propose_change.
+  const staged = await call<{ verdict: string }>(propose, pr.ctx, {
+    inspectionId: inspected.inspectionId,
+    verdict: "approve",
+    sql: null,
+    findings: [
+      "app/migrations/add-currency.sql:1 adds nullable column to app/db/schema.sql:4.",
+      "app/services/a.mjs:1 and app/services/b.mjs:1 are unaffected.",
+      "app/services/c.mjs:1 and app/services/d.mjs:1 remain compatible.",
+    ],
+    plan: ["Apply expand DDL.", "Rollback drops nullable column."],
+  });
+  assert.equal(staged.verdict, "approve");
+});

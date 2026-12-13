@@ -9,6 +9,7 @@ import {
   MAX_SOURCE_BYTES,
   readNumberedLines,
   treeAt,
+  withSessionLock,
   type EvidenceFile,
 } from "../lib/proposal.js";
 
@@ -84,7 +85,15 @@ export default defineTool({
     if (!isSafeAppPath(input.path)) {
       throw new Error(`Invalid repository path: ${input.path}`);
     }
+    const existingEvidence = prior.data.evidence.find((item) => item.path === input.path);
     if (!prior.data.repoFiles.includes(input.path)) {
+      if (existingEvidence) {
+        return {
+          path: existingEvidence.path,
+          lines: existingEvidence.lines,
+          totalLines: existingEvidence.lines[existingEvidence.lines.length - 1]?.line ?? existingEvidence.lines.length,
+        };
+      }
       throw new Error(`File is not in the inspected base tree: ${input.path}`);
     }
 
@@ -98,11 +107,15 @@ export default defineTool({
     }
 
     const numbered = readNumberedLines(input.path, text);
-    const updated = {
-      ...prior.data,
-      evidence: mergeEvidence(prior.data.evidence, numbered),
-    };
-    await ctx.host.kv.put(`inspection:${ctx.session.id}`, updated);
+    await withSessionLock(ctx.session.id, async () => {
+      const latest = inspectionState.safeParse(await ctx.host.kv.get(`inspection:${ctx.session.id}`));
+      if (!latest.success || latest.data.inspectionId !== prior.data.inspectionId) return;
+      const updated = {
+        ...latest.data,
+        evidence: mergeEvidence(latest.data.evidence, numbered),
+      };
+      await ctx.host.kv.put(`inspection:${ctx.session.id}`, updated);
+    });
 
     return {
       path: numbered.path,

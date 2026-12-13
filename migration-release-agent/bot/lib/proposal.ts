@@ -484,3 +484,29 @@ export function checkCitations(
     if (!cited.has(required)) throw new Error(`Missing evidence citation for ${required}.`);
   }
 }
+
+const sessionLocks = new Map<string, Promise<void>>();
+
+/**
+ * Serializes read-modify-write updates to per-session KV state (such as
+ * `inspection:<sessionId>`) so concurrent `read_repo_file` and
+ * `rehearse_migration` tool calls never clobber each other's writes.
+ */
+export async function withSessionLock<T>(sessionId: string, fn: () => Promise<T>): Promise<T> {
+  const prev = sessionLocks.get(sessionId) ?? Promise.resolve();
+  let release!: () => void;
+  const next = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const chained = prev.then(() => next);
+  sessionLocks.set(sessionId, chained);
+  await prev;
+  try {
+    return await fn();
+  } finally {
+    release();
+    if (sessionLocks.get(sessionId) === chained) {
+      sessionLocks.delete(sessionId);
+    }
+  }
+}
