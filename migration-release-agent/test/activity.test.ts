@@ -11,7 +11,8 @@ import { migrationPath, sources, validateProposal } from "../bot/lib/proposal.js
 import inspect from "../bot/tools/inspect_change.js";
 import propose from "../bot/tools/propose_change.js";
 import {
-  activityView, agentActivity, callsFromEvents, followSessionEvents, formatActivity, modelId, parseTrace,
+  activityFromEvents, activityView, agentActivity, callsFromEvents, describe,
+  followSessionEvents, formatActivity, modelId, parseTrace,
 } from "../scripts/activity.js";
 import { candidate as handoff, fromTrajectory } from "../scripts/candidate.js";
 
@@ -183,6 +184,30 @@ test("console escapes hostile strings from the record and labels replay without 
   const replay = ctx.activityPanel(activityView(false), "reviewed") as string;
   assert.match(replay, /Replay: no live agent trajectory/);
   assert.doesNotMatch(replay, /timeline| open/);
+  const ghPanel = ctx.activityPanel({
+    mode: "github",
+    label: "GitHub SDK turn · PR #2 @ 6bae87536327",
+    record: {
+      ...record,
+      steps: [
+        describe({
+          toolName: "classify_migration",
+          args: { fixture: "expand-amount-cents" },
+          output: { phase: "expand", deployable: true, statements: [{ kind: "expand" }], migrationId: "expand-amount-cents" },
+          isError: false,
+        }),
+        describe({
+          toolName: "rehearse_migration",
+          args: {},
+          output: { ok: false, phase: "expand", problems: ["credit rejected", "int4 overflow"], probes: { credit: "fail", overflow: "fail" } },
+          isError: false,
+        }),
+      ],
+    },
+  }, "incoming") as string;
+  assert.match(ghPanel, /GitHub SDK turn · PR #2 @ 6bae87536327/);
+  assert.match(ghPanel, />Classify</);
+  assert.match(ghPanel, />Rehearse</);
 });
 
 test("the timeline is display-only: it never changes validation, the candidate hash or provenance", async t => {
@@ -199,7 +224,11 @@ test("the timeline is display-only: it never changes validation, the candidate h
   const plain = write("plain.json", extracted);
   const timed = write("timed.json", { ...extracted, agentActivity: record });
   const forged = write("forged.json", { ...extracted, agentActivity: { ...record, steps: [{ tool: "x" }] } });
-  const smuggled = write("smuggled.json", { ...extracted, agentActivity: { ...record, sql: "DROP TABLE invoices;" } });
+  const smuggled = write("smuggled.json", {
+    ...extracted,
+    agentActivity: { ...record, sql: "DROP TABLE invoices;" },
+    handoff: { channel: "github", sessionId: "ses_fake", artifactId: "art_fake", recordedAt: "2026-12-13T09:00:00.000Z" },
+  });
   const base = handoff(false, plain);
   for (const file of [timed, forged, smuggled]) {
     const other = handoff(false, file);
@@ -213,5 +242,165 @@ test("the timeline is display-only: it never changes validation, the candidate h
   assert.equal(activityView(false, forged).mode, "imported");
   assert.deepEqual(activityView(false, timed), { mode: "recorded", label: "Recorded SDK turn · saved with this proposal file", record });
   assert.equal(activityView(true, timed).mode, "live");
+  // Even when a file claims handoff.channel === "github", --proposal renders as recorded, never github or live.
+  assert.equal(activityView(false, smuggled).mode, "recorded");
   assert.equal(JSON.stringify(activityView(false, smuggled).record).includes("DROP"), false);
+  // Only an explicit githubLatest CLI invocation produces mode "github".
+  const ghView = activityView(false, timed, {
+    githubLatest: { pullNumber: 2, headSha: "6bae87536327373a133d9f024142032a7f3d4353" },
+  });
+  assert.equal(ghView.mode, "github");
+  assert.equal(ghView.label, "GitHub SDK turn · PR #2 @ 6bae87536327");
+});
+
+test("activityFromEvents derives full timeline from events.ndjson including new tools, parallel calls, retries, and corrupt lines", () => {
+  const t0 = Date.parse("2026-12-13T10:00:00.000Z");
+  const at = (ms: number) => new Date(t0 + ms).toISOString();
+  const lines = [
+    JSON.stringify({ type: "turn.started", sessionId: "ses_gh_1", at: at(0), data: {} }),
+    "not valid json {{{",
+    JSON.stringify({
+      type: "actions.requested", sessionId: "ses_gh_1", at: at(500),
+      data: {
+        calls: [
+          { callId: "c1", toolName: "read_repo_file", args: { path: "app/db/schema.sql" } },
+          { callId: "c2", toolName: "classify_migration", args: { sql: "ALTER TABLE invoices ADD COLUMN amount_cents integer;" } },
+        ],
+      },
+    }),
+    // Parallel result: c2 finishes before c1.
+    JSON.stringify({
+      type: "action.result", sessionId: "ses_gh_1", at: at(700),
+      data: {
+        callId: "c2", toolName: "classify_migration", isError: false,
+        output: { migrationId: null, phase: "expand", deployable: false, statements: [{}, {}] },
+      },
+    }),
+    JSON.stringify({
+      type: "action.result", sessionId: "ses_gh_1", at: at(900),
+      data: {
+        callId: "c1", toolName: "read_repo_file", isError: false,
+        output: { path: "app/db/schema.sql", totalLines: 14, content: "CREATE TABLE invoices..." },
+      },
+    }),
+    // Nested subagent call must be ignored in top-level steps.
+    JSON.stringify({
+      type: "actions.requested", sessionId: "ses_gh_1", at: at(1000),
+      data: { parentCallId: "sub_1", calls: [{ callId: "sub_c1", toolName: "read", args: { path: "ignored.txt" } }] },
+    }),
+    JSON.stringify({
+      type: "action.result", sessionId: "ses_gh_1", at: at(1050),
+      data: { callId: "sub_c1", toolName: "read", parentCallId: "sub_1", output: { totalLines: 2 }, isError: false },
+    }),
+    // Rehearsal with problems and probes.
+    JSON.stringify({
+      type: "actions.requested", sessionId: "ses_gh_1", at: at(1500),
+      data: { calls: [{ callId: "c3", toolName: "rehearse_migration", args: {} }] },
+    }),
+    JSON.stringify({
+      type: "action.result", sessionId: "ses_gh_1", at: at(2100),
+      data: {
+        callId: "c3", toolName: "rehearse_migration", isError: false,
+        output: { ok: false, phase: "expand", problems: ["credit rejected", "int4 overflow"], probes: ["credit", "overflow"] },
+      },
+    }),
+    // Rejected then retried propose_change with verdict.
+    JSON.stringify({
+      type: "actions.requested", sessionId: "ses_gh_1", at: at(2500),
+      data: { calls: [{ callId: "c4", toolName: "propose_change", args: { sql: "ALTER TABLE invoices ADD COLUMN amount_cents integer;" } }] },
+    }),
+    JSON.stringify({
+      type: "action.result", sessionId: "ses_gh_1", at: at(2600),
+      data: { callId: "c4", toolName: "propose_change", isError: true, output: "Unsupported SQL" },
+    }),
+    JSON.stringify({
+      type: "actions.requested", sessionId: "ses_gh_1", at: at(3000),
+      data: { calls: [{ callId: "c5", toolName: "propose_change", args: {} }] },
+    }),
+    JSON.stringify({
+      type: "action.result", sessionId: "ses_gh_1", at: at(3350),
+      data: {
+        callId: "c5", toolName: "propose_change", isError: false,
+        output: JSON.stringify({
+          sql: "ALTER TABLE invoices ADD COLUMN amount_cents bigint;",
+          findings: proposal.findings,
+          plan: proposal.plan,
+          signedCents: true,
+          dualWrite: true,
+          verdict: "needs-revision",
+          artifactId: "art_gh_99",
+        }),
+      },
+    }),
+    JSON.stringify({
+      type: "message.completed", sessionId: "ses_gh_1", at: at(3900),
+      data: { text: "Prepared reviewed replacement proposal art_gh_99." },
+    }),
+    JSON.stringify({
+      type: "turn.completed", sessionId: "ses_gh_1", at: at(4000),
+      data: { usage: { inputTokens: 1500, outputTokens: 320 } },
+    }),
+    '{"truncated":',
+  ];
+
+  const a = activityFromEvents(parseTrace(lines.join("\n")));
+  assert.equal(a.sessionId, "ses_gh_1");
+  assert.equal(a.ok, true);
+  assert.equal(a.startedAt, "2026-12-13T10:00:00.000Z");
+  assert.equal(a.durationMs, 4000);
+  assert.equal(a.replyChars, "Prepared reviewed replacement proposal art_gh_99.".length);
+  assert.deepEqual(a.tokens, { input: 1500, output: 320 });
+  assert.deepEqual(a.steps.map(s => [s.tool, s.kind, s.status]), [
+    ["read_repo_file", "read", "ok"],
+    ["classify_migration", "classify", "ok"],
+    ["rehearse_migration", "rehearse", "ok"],
+    ["propose_change", "propose", "error"],
+    ["propose_change", "propose", "ok"],
+  ]);
+  assert.deepEqual(a.steps.map(s => [s.offsetMs, s.durationMs]), [
+    [500, 400],
+    [500, 200],
+    [1500, 600],
+    [2500, 100],
+    [3000, 350],
+  ]);
+  assert.equal(a.steps[0].summary, "Read app/db/schema.sql · 14 lines");
+  assert.deepEqual(a.steps[0].files, ["app/db/schema.sql"]);
+  assert.equal(a.steps[1].summary, "Phase expand · not deployable · 2 statements");
+  assert.equal(a.steps[2].summary, "Rehearsal failed · phase expand · 2 problems · 2 probes");
+  assert.match(a.steps[3].summary, /Unsupported SQL/);
+  assert.match(a.steps[4].summary, /needs-revision/);
+  assert.equal(a.steps[4].artifactId, "art_gh_99");
+  assert.ok(a.steps[4].decisions.includes("verdict: needs-revision"));
+  assert.ok(a.steps[4].decisions.includes("SQL: ALTER TABLE invoices ADD COLUMN amount_cents bigint;"));
+});
+
+test("activityFromEvents handles missing timestamps and failed turns cleanly", () => {
+  const events = [
+    { type: "turn.started", sessionId: "ses_fail", data: {} },
+    {
+      type: "actions.requested", sessionId: "ses_fail",
+      data: {
+        calls: [
+          { callId: "r1", toolName: "read_repo_file", args: { path: "app/missing.sql" } },
+          { callId: "r2", toolName: "rehearse_migration", args: {} },
+          { callId: "r3", toolName: "classify_migration", args: {} },
+        ],
+      },
+    },
+    { type: "action.result", sessionId: "ses_fail", data: { callId: "r1", toolName: "read_repo_file", isError: true, output: "ENOENT" } },
+    { type: "action.result", sessionId: "ses_fail", data: { callId: "r2", toolName: "rehearse_migration", isError: true, output: "pg unreachable" } },
+    { type: "action.result", sessionId: "ses_fail", data: { callId: "r3", toolName: "classify_migration", isError: true, output: "parse error" } },
+    { type: "turn.failed", sessionId: "ses_fail", data: { message: "boom" } },
+  ];
+  const a = activityFromEvents(events);
+  assert.equal(a.ok, false);
+  assert.equal(a.startedAt, null);
+  assert.equal(a.durationMs, null);
+  assert.equal(a.tokens, null);
+  assert.equal(a.steps.length, 3);
+  assert.ok(a.steps.every(s => s.status === "error" && s.offsetMs === undefined && s.durationMs === undefined));
+  assert.equal(a.steps[0].summary, "Could not read app/missing.sql");
+  assert.equal(a.steps[1].summary, "pg unreachable");
+  assert.equal(a.steps[2].summary, "parse error");
 });

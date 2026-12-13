@@ -125,12 +125,12 @@ const controls = {
 const progress = {investigate:'Testing on shadow…',approve:'Rolling out writers…',resume:'Resuming backfill…',fault:'Checking parity…',repair:'Checking parity…',cutover:'Verifying both services…',revert:'Verifying recovery…'};
 let activityOpen;
 const secs = ms => ms==null?'':ms<1000?`${ms}ms`:`${(ms/1000).toFixed(1)}s`;
-const kinds = {skill:['§','Skill'],read:['¶','Read'],inspect:['⌕','Inspect'],propose:['✎','Propose'],tool:['•','Tool']};
+const kinds = {skill:['§','Skill'],read:['¶','Read'],classify:['◈','Classify'],inspect:['⌕','Inspect'],rehearse:['▶','Rehearse'],propose:['✎','Propose'],tool:['•','Tool']};
 // Every value comes from the runner's record but is still escaped; none is placed in an attribute.
 function activityPanel(view,stage) {
  if(!view) return '';
  const a=view.record, open=activityOpen??stage==='incoming';
- const tone={live:'',recorded:'blue'}[view.mode]??'grey';
+ const tone={live:'',github:'',recorded:'blue'}[view.mode]??'grey';
  const head=a?` · ${esc(a.model)} · ${a.steps.length} tool calls${a.durationMs!=null?' · '+secs(a.durationMs):''}`:'';
  let idle=0;
  const steps=a?a.steps.map(s=>{
