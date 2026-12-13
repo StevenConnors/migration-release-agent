@@ -1,8 +1,9 @@
-import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod/v4";
 import { appRoot } from "../bot/lib/app-root.js";
+import { agentActivity, followSessionEvents, formatActivity, modelId, parseTrace } from "./activity.js";
 import {
   checkCitations, digest, excerpt, incomingSql, migrationPath, repository, sources, validateProposal,
 } from "../bot/lib/proposal.js";
@@ -56,22 +57,50 @@ export function parseSdkOutput(stdout: string) {
   return JSON.parse(lines.slice(first).join("\n"));
 }
 
-export function liveProposal() {
-  const sdk = path.resolve("node_modules/.bin/agent-sdk");
-  const args = ["run", "--dir", ".", "--json", "--no-stream", "--no-trace", "--message",
-    "Investigate the incoming migration to store invoice amounts in cents. Preserve existing behavior. Prepare a reviewable proposal."];
-  function run(extra: string[]) {
-    const result = execFileSync(sdk, [...args, ...extra], {
-      encoding: "utf8", timeout: 210_000, maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "inherit"],
+function sdkTurn(sdk: string, args: string[]) {
+  return new Promise<string>((resolve, reject) => {
+    const child = spawn(sdk, args, { timeout: 210_000, stdio: ["ignore", "pipe", "inherit"] });
+    let stdout = "";
+    child.stdout.setEncoding("utf8").on("data", (chunk: string) => {
+      stdout += chunk;
+      if (stdout.length > 4_000_000) child.kill();
     });
-    return parseSdkOutput(result);
+    child.on("error", reject);
+    child.on("close", (code, signal) => code === 0 ? resolve(stdout) :
+      reject(new Error(`SDK turn failed (${signal ?? `exit ${code}`}). Release remains closed.`)));
+  });
+}
+
+export async function liveProposal() {
+  const sdk = path.resolve("node_modules/.bin/agent-sdk");
+  const args = ["run", "--dir", ".", "--json", "--no-stream", "--message",
+    "Investigate the incoming migration to store invoice amounts in cents. Preserve existing behavior. Prepare a reviewable proposal."];
+  const preview = execFileSync(sdk, [...args, "--no-trace", "--dry-run"], {
+    encoding: "utf8", timeout: 210_000, maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "inherit"],
+  });
+  if (!parseSdkOutput(preview).dryRun) throw new Error("SDK preview failed.");
+  const stamp = Date.now();
+  const trace = `.agent-serve/traces/invoice-${stamp}.ndjson`;
+  mkdirSync(".agent-serve/traces", { recursive: true });
+  console.log(`[agent] Grok SDK turn started · ${modelId} · trace ${trace}`);
+  const progress = followSessionEvents(".agent-serve", stamp, line => console.log(line));
+  let stdout: string, printed: number;
+  try {
+    stdout = await sdkTurn(sdk, [...args, "--trace", trace]);
+  } finally {
+    printed = progress.stop();
   }
-  if (!run(["--dry-run"]).dryRun) throw new Error("SDK preview failed.");
-  const proposal = fromTrajectory(run([]));
+  const result = parseSdkOutput(stdout);
+  const proposal = fromTrajectory(result);
   validateProposal(proposal);
-  const file = `.agent-serve/invoice-${Date.now()}.json`;
-  mkdirSync(".agent-serve", { recursive: true });
-  writeFileSync(file, JSON.stringify(proposal, null, 2), { mode: 0o600, flag: "wx" });
+  const activity = agentActivity(result, existsSync(trace) ? parseTrace(readFileSync(trace, "utf8")) : []);
+  if (activity) {
+    const lines = formatActivity(activity).split("\n");
+    console.log((printed === activity.steps.length ? lines.slice(0, 1) : lines).join("\n"));
+  } else console.log("[agent] No activity record could be derived from this trajectory.");
+  const file = `.agent-serve/invoice-${stamp}.json`;
+  writeFileSync(file, JSON.stringify({ ...proposal, agentActivity: activity ?? undefined }, null, 2),
+    { mode: 0o600, flag: "wx" });
   console.log(`SDK review complete. Resume with --proposal ${path.resolve(file)}`);
   return file;
 }

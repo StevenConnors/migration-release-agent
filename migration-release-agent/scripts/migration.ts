@@ -1,6 +1,7 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
+import { activityView, formatActivity } from "./activity.js";
 import { candidate, liveProposal } from "./candidate.js";
 import { advance, mockUrl, startRun, status } from "./rollout.js";
 import { dropDatabase } from "../bot/lib/db.js";
@@ -14,14 +15,16 @@ if (values.live && (values.proposal || values.github || values.resume || !values
 }
 if (values.live) {
   candidate(); // Check environment and local files before starting a paid model turn.
-  values.proposal = liveProposal();
+  values.proposal = await liveProposal();
 }
 const load = () => candidate(values.github, values.proposal);
 const input = load();
+const activity = activityView(!!values.live, values.proposal);
 if (values.resume && !values.ui) throw new Error("Resume requires --ui for interactive approvals.");
 const id = values.resume ?? await startRun(input);
 const label = values.live ? "Live SDK review" : input.imported ? "Imported proposal" : "Cloud Agent proposal replay";
 console.log(`${label} · ${input.github ? "pinned GitHub PR" : "offline request"} · live local PostgreSQL · ${id}`);
+if (!values.live) console.log(activity.record ? `${activity.label}\n${formatActivity(activity.record)}` : `[agent] ${activity.label}`);
 let result = await status(id, input);
 if (!values.ui) {
   try {
@@ -50,14 +53,14 @@ if (!values.ui) {
     res.setHeader("Content-Type", "application/json");
     try {
       if (req.url === "/run" && req.method === "GET") {
-        res.end(JSON.stringify(await status(id, input)));
+        res.end(JSON.stringify({ ...await status(id, input), activity }));
       } else if (req.url === "/run" && req.method === "POST" && req.headers.origin === `http://${host}` &&
                  req.headers["content-type"] === "application/json" && Number(req.headers["content-length"]) < 1024) {
         let data = "";
         for await (const chunk of req) data += chunk;
         const { action, seq, hash } = JSON.parse(data);
         if (hash !== input.hash || load().hash !== hash) throw new Error("Candidate changed. Restart review.");
-        res.end(JSON.stringify(await advance(id, input, seq, action)));
+        res.end(JSON.stringify({ ...await advance(id, input, seq, action), activity }));
       } else res.writeHead(404).end();
     } catch (err) {
       res.writeHead(409).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));

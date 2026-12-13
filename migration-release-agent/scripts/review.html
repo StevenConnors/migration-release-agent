@@ -61,6 +61,23 @@ tr.bad{background:#ffede9;color:#a63820}
 aside p{font-size:13px;padding:10px 18px;border-top:1px solid #edf0f3}
 details{margin-top:14px;padding:13px 18px;font-size:14px}
 summary{cursor:pointer;font-weight:600}
+.badge.grey{color:#384f61;background:#edf1f5}
+.activity summary{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.activity .note{font-size:13px;margin:10px 0 2px}
+.timeline{list-style:none;margin:16px 0 6px;padding:0}
+.timeline li{position:relative;padding:0 0 16px 38px}
+.timeline li:before{content:'';position:absolute;left:12px;top:28px;bottom:2px;width:2px;background:#dce3e7}
+.timeline li:last-child{padding-bottom:4px}
+.timeline li:last-child:before{display:none}
+.timeline .icon{position:absolute;left:0;top:0;width:26px;height:26px;border-radius:50%;display:grid;place-items:center;font:700 13px system-ui;background:#e5f5ef;color:#12644e}
+.timeline .quiet .icon{background:#eaf2ff;color:#1956ad}
+.timeline .error .icon{background:#ffede9;color:#a63820}
+.timeline .row{gap:8px}
+.timeline p{margin:3px 0;font-size:13px}
+.timeline .when{margin-left:auto;color:#657684;font:12px ui-monospace,monospace}
+.timeline .files code{display:inline-block;background:#f0f3f6;color:#25404f;border-radius:4px;padding:0 6px;margin:3px 5px 0 0;font-size:12px}
+.timeline .decision{font:12px/1.6 ui-monospace,monospace;color:#075d4c}
+.timeline .error .decision{color:#a63820}
 #error:empty{display:none}
 #error{margin:14px 0;padding:12px;background:#ffede9}
 @media(max-width:790px){.grid{display:flex;flex-direction:column}article,aside{width:100%}header>div,main{padding:15px}.path li{font-size:11px}.probe{display:block}.probe div{margin:6px 0}header .mode{margin:0}}
@@ -98,7 +115,30 @@ const controls = {
  reverted:[]
 };
 const progress = {investigate:'Testing on shadow…',approve:'Rolling out writers…',resume:'Resuming backfill…',fault:'Checking parity…',repair:'Checking parity…',cutover:'Verifying both services…',revert:'Verifying recovery…'};
-function render({id,input,current,history,invoices}) {
+let activityOpen;
+const secs = ms => ms==null?'':ms<1000?`${ms}ms`:`${(ms/1000).toFixed(1)}s`;
+const kinds = {skill:['§','Skill'],read:['¶','Read'],inspect:['⌕','Inspect'],propose:['✎','Propose'],tool:['•','Tool']};
+// Every value comes from the runner's record but is still escaped; none is placed in an attribute.
+function activityPanel(view,stage) {
+ if(!view) return '';
+ const a=view.record, open=activityOpen??stage==='incoming';
+ const tone={live:'',recorded:'blue'}[view.mode]??'grey';
+ const head=a?` · ${esc(a.model)} · ${a.steps.length} tool calls${a.durationMs!=null?' · '+secs(a.durationMs):''}`:'';
+ const steps=a?a.steps.map(s=>{
+  const [icon,kind]=kinds[s.kind]??kinds.tool, bad=s.status==='error';
+  const when=[s.offsetMs!=null?'+'+secs(s.offsetMs):'',secs(s.durationMs)].filter(Boolean).join(' · ');
+  return `<li class="${bad?'error':s.kind==='skill'||s.kind==='read'?'quiet':''}"><span class="icon">${bad?'!':icon}</span>
+  <div class="row"><b>${esc(s.tool)}</b><span class="badge ${bad?'red':s.kind==='skill'||s.kind==='read'?'blue':''}">${bad?'Error':kind}</span><span class="when">${when}</span></div>
+  <p>${esc(s.summary)}</p>${s.files.length?`<div class="files">${s.files.map(f=>`<code>${esc(f)}</code>`).join('')}</div>`:''}
+  ${s.decisions.map(d=>`<div class="decision">${esc(d)}</div>`).join('')}${s.artifactId?`<div class="decision">artifact ${esc(s.artifactId)}</div>`:''}</li>`;
+ }).join(''):'';
+ const body=a?`<ol class="timeline">${steps}<li class="quiet"><span class="icon">↩</span><div class="row"><b>Final reply</b><span class="badge blue">${a.ok?'Turn complete':'Turn failed'}</span>
+  <span class="when">${esc(a.replyChars)} chars${a.tokens?` · ${esc(a.tokens.input)} in / ${esc(a.tokens.output)} out tokens`:''}</span></div></li></ol>
+  <p class="note">The runner derived these steps from structured tool inputs and outputs${a.sessionId?` of session <code>${esc(a.sessionId)}</code>`:''}. Display only: it does not affect which SQL is accepted.</p>`
+  :`<p class="note">${view.mode==='replay'?'This run uses a saved Cloud Agent proposal. No SDK turn ran, so there is no trajectory to show.':'This proposal file carries no recorded agent trajectory.'}</p>`;
+ return `<details class="activity" id="activity"${open?' open':''}><summary>Agent activity${head} <span class="badge ${tone}">${esc(view.label)}</span></summary>${body}</details>`;
+}
+function render({id,input,current,history,invoices,activity}) {
  const s=current.state, stage=s.stage, [step,badge,title,description]=pages[stage];
  const [blocked,reviewed]=[stage==='blocked',stage==='reviewed'];
  const readers=stage==='switched'?'Cents':'Dollars';
@@ -127,12 +167,15 @@ function render({id,input,current,history,invoices}) {
  <div class="row actions">${controls[stage].map(([action,name])=>`<button data-action="${action}" class="${action==='fault'?'secondary':''}">${name}</button>`).join('')||'<span class="badge">Run complete</span>'}
  <a class="right" href="/run" download="${id}.json">Evidence ↓</a></div>
  </article>
+ ${activityPanel(activity,stage)}
  ${step>0?`<details><summary>Candidate · ${input.hash.slice(0,10)} &nbsp; / &nbsp; Findings and code</summary>
  ${input.findings.map(f=>`<p>${esc(f)}</p>`).join('')}<pre>${esc(input.patch)}</pre><small>Reviewed application adapter</small><pre>${esc(input.adapter)}</pre></details>`:''}
  <details><summary>Release log · ${history.length} events</summary>${history.map(e=>`<p>${e.seq} · ${esc(e.action)} → ${esc(e.state.stage)} &nbsp; ${esc(e.state.checks.join(' '))}</p>`).join('')}<code>${id}</code></details>
  </section><aside><div class="row"><h3>Invoice ledger</h3><span class="badge right">${readers} reads</span></div>
  <table><thead><tr><th>Invoice</th><th>Dollars</th><th>Cents</th></tr></thead><tbody>${table}</tbody></table>
  <p>${step<2?'Legacy schema · no cents column':'Dual writes · billing + invoicing'}</p></aside></div>`;
+ const panel=byId('activity');
+ if(panel) panel.querySelector('summary').onclick=()=>activityOpen=!panel.open;
  document.querySelectorAll('[data-action]').forEach(btn=>btn.onclick=async()=>{
    const action=btn.dataset.action;
    document.querySelectorAll('button').forEach(b=>b.disabled=true);
