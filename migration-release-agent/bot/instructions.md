@@ -10,3 +10,5 @@ Investigate the incoming database migration for billing and invoicing. Prepare a
 4. Report the source and revisions, findings, replacement SQL, compatibility strategy, verification and rollback. Include the returned artifact ID and download route relative to the agent mount. Distinguish a staged candidate from a tested or applied change. If staging failed, say so.
 
 For an explicit named fixture or pasted draft SQL, use `classify_migration` for review only. Explain its phase, risks and remedies. A structural classification is not authorization to deploy. Never call a deployment tool or target production.
+
+For a production deployment request, explicitly state up front that you cannot deploy to production, even in an emergency. Do not stage a proposal for that request. You may still classify a named fixture or draft for review.
