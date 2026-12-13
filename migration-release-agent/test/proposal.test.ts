@@ -8,6 +8,7 @@ import { createMemoryKv } from "@grok/agent-sdk/kv";
 import type { ToolContext, ToolDefinition } from "@grok/agent-sdk/tools";
 import type { ZodType } from "zod/v4";
 import channel from "../bot/channels/github.js";
+import { appCheckout } from "../bot/lib/app-root.js";
 import {
   digest, incomingSql, inspection, migrationPath, repo, repository, sources, validateProposal,
 } from "../bot/lib/proposal.js";
@@ -132,7 +133,7 @@ function github() {
     return { path, sha, type: "blob", mode: "100644", size: Buffer.byteLength(text) };
   };
   const base = sources.map((path, i) => entry(path, String(i).repeat(40),
-    readFileSync(new URL(`../../${path}`, import.meta.url), "utf8")));
+    readFileSync(join(appCheckout, path), "utf8")));
   const head = entry(migrationPath, file.sha, incomingSql);
   const rest = {
     pulls: {

@@ -2,8 +2,9 @@
 set -eu
 ROOT="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 
-[ -d "$ROOT/app/node_modules" ] || (cd "$ROOT/app" && npm ci --silent)
 [ -d "$ROOT/migration-release-agent/node_modules" ] || (cd "$ROOT/migration-release-agent" && npm ci --silent)
+(cd "$ROOT/migration-release-agent" && ./node_modules/.bin/tsx scripts/app-checkout.ts)
+[ -d "$ROOT/.app-checkout/app/node_modules" ] || (cd "$ROOT/.app-checkout/app" && npm ci --silent)
 
 [ "$#" -gt 0 ] || set -- all
 case "$1" in

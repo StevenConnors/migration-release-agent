@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { z } from "zod/v4";
 import { appRoot } from "../bot/lib/app-root.js";
+import { appSource } from "../bot/lib/app-source.js";
 import { agentActivity, followSessionEvents, formatActivity, modelId, parseTrace } from "./activity.js";
 import {
   checkCitations, digest, excerpt, incomingSql, migrationPath, repository, sources, validateProposal,
@@ -11,11 +12,8 @@ import {
 
 // The one-file request used to build this Cloud Agent example. The default
 // recording contains no SDK trajectory and must never be labeled a live turn.
-const request = {
-  pullNumber: 2,
-  baseSha: "aaa4bdcab8c11829c35e99efc04572653f563bbf",
-  headSha: "86dfa7a5079fedc44c785f7a4246ea23a93d634a",
-};
+const { pullNumber, baseSha, headSha } = appSource;
+const request = { pullNumber, baseSha, headSha };
 const saved = {
   sql: "ALTER TABLE invoices ADD COLUMN amount_cents bigint;",
   findings: [
@@ -112,7 +110,10 @@ export async function liveProposal() {
 
 export function candidate(github = false, artifact?: string) {
   if (process.env.APP_DIR || process.env.RELEASE_DATABASE_URL) {
-    throw new Error("Migration runs only against the bundled app and a fresh local database. Unset APP_DIR and RELEASE_DATABASE_URL.");
+    throw new Error("Migration runs only against the pinned app checkout and a fresh local database. Unset APP_DIR and RELEASE_DATABASE_URL.");
+  }
+  if (git("rev-parse", "HEAD") !== request.baseSha || git("status", "--porcelain")) {
+    throw new Error(`The app checkout must be ${appSource.repository} at ${request.baseSha.slice(0, 12)} with no local changes. Run ./demo to restore it.`);
   }
   const input = artifact ? JSON.parse(readFileSync(artifact, "utf8")) : saved;
   const { sql, findings } = validateProposal(input);

@@ -1,14 +1,14 @@
 # migration-release-agent
 
-Grok investigates the invoice conversion and prepares a review artifact. The agent has no tool for deploying, approving, posting or merging. Run it from a **trusted checkout** containing the sibling `app/` directory. Never start the host from an incoming PR checkout.
+Grok investigates the invoice conversion and prepares a review artifact. The agent has no tool for deploying, approving, posting or merging. Run it from a **trusted checkout** of this repository; `./demo` adds the reviewed app at `../.app-checkout`, pinned to the demo PR's base commit. Never start the host from an incoming PR checkout.
 
 From this directory, after `npm ci` and `npx agent-sdk login`, connect the channel with an authorized GitHub account. It requests Cursor's `pr-write` tier because the `read` tier cannot read repository files; the agent never writes to GitHub:
 
 ```sh
-npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/migration-release-gate
+npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/demo-db-migration
 ```
 
-`bot/channels/github.ts` handles non-draft opened, updated, ready and reopened events for the one-file exercise. It pins the current base and head, rejects forks, unexpected paths and different SQL, and deduplicates revisions. It does not retroactively process past events. Use the root `./demo migration --github --ui` to revisit the [original request](https://github.com/StevenConnors/migration-release-gate/pull/2) with the saved solution instead.
+`bot/channels/github.ts` handles non-draft opened, updated, ready and reopened events for the one-file exercise. It pins the current base and head, rejects forks, unexpected paths and different SQL, and deduplicates revisions. It does not retroactively process past events. Use the root `./demo migration --github --ui` to revisit the [original request](https://github.com/StevenConnors/demo-db-migration/pull/2) with the saved solution instead.
 
 For a new SDK review, find `migration-proposal` in the playground or list `GET /migration-release-agent/v1/artifacts?kind=migration-proposal`. Download `GET /migration-release-agent/v1/artifacts/:id/content` using the same local server and identity. From the repository root:
 
@@ -48,7 +48,6 @@ After the demo, from `migration-release-agent/`:
 
 ```sh
 npm test
-node --test ../app/test/*.test.mjs
 ```
 
 ## Run the agent

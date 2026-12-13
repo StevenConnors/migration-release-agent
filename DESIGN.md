@@ -2,7 +2,7 @@
 
 ## The problem
 
-Two services share a PostgreSQL database. A developer wants to replace decimal dollar storage with integer cents, without breaking the public invoice API. The [incoming PR](https://github.com/StevenConnors/migration-release-gate/pull/2) looks compatible: a nullable column and a check marked `NOT VALID`. Old inserts still work because they omit the new field. The problem surfaces only when the new field is populated.
+Two services share a PostgreSQL database. A developer wants to replace decimal dollar storage with integer cents, without breaking the public invoice API. The [incoming PR](https://github.com/StevenConnors/demo-db-migration/pull/2) looks compatible: a nullable column and a check marked `NOT VALID`. Old inserts still work because they omit the new field. The problem surfaces only when the new field is populated.
 
 The schema permits $25,000,000, or 2,500,000,000 cents. That exceeds the maximum signed 32-bit value of 2,147,483,647. A second counterexample comes from the service's compatibility tests: a credit of −$15.00. PostgreSQL enforces the new check on updates even when it hasn't scanned historical rows. The first backfill could fail on either invoice. Running the original DDL and booting the old services proves neither case.
 

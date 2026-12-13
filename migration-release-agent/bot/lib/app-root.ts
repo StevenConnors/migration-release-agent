@@ -4,11 +4,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { LegacyContract } from "./classify.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// A checkout of appSource.repository at appSource.baseSha; see scripts/app-checkout.ts.
+export const appCheckout = path.resolve(here, "../../../.app-checkout");
 
 export function appRoot(): string {
   const fromEnv = process.env.APP_DIR;
   if (fromEnv && existsSync(fromEnv)) return path.resolve(fromEnv);
-  return path.resolve(here, "../../../app");
+  return path.resolve(appCheckout, "app");
 }
 
 export type Fixture = { name: string; sql: string; file: string };

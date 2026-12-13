@@ -1,9 +1,11 @@
 import { createHash } from "node:crypto";
 import type { ToolContext } from "@grok/agent-sdk/tools";
 import * as z from "zod/v4";
+import { appSource } from "./app-source.js";
 
-export const repo = { owner: "StevenConnors", repo: "migration-release-gate" };
-export const repository = `${repo.owner}/${repo.repo}`;
+export const repository: string = appSource.repository;
+const [owner, name] = repository.split("/");
+export const repo = { owner, repo: name };
 export const migrationPath = "app/migrations/invoice-cents.sql";
 export const incomingSql =
   "ALTER TABLE invoices ADD COLUMN amount_cents integer;\n" +

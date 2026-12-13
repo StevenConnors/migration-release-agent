@@ -24,7 +24,8 @@ Run the CLI under Node, never Bun.
 - `evals/` is filesystem evals (`evals/evals.config.ts` required).
   Not `bot/evals/`. That path is ignored.
 - `test/` is `node:test` (`npm test`). The pipeline tests need the release
-  Postgres on 127.0.0.1:54329; `../app/scripts/release-db.sh up` starts it.
+  Postgres on 127.0.0.1:54329; `../.app-checkout/app/scripts/release-db.sh up` starts it
+  once `../demo` has created the app checkout.
 - `libpg-query` (pinned to the Postgres 16 grammar) and `pg` are the only
   deps beyond the SDK. Keep the parser version in step with the release server.
 

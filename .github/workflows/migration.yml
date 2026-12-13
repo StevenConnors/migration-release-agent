@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: 22
+      # Checks out StevenConnors/demo-db-migration at the pinned base commit.
       - run: ./demo migration
-      - run: node --test app/test/*.test.mjs
       - run: npm run check && npx --no-install agent-sdk validate --dir . && npm test
         working-directory: migration-release-agent

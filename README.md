@@ -1,14 +1,14 @@
 # Migration Engineer: preserve the credit note
 
-Billing and invoicing share PostgreSQL. [The developer’s request](https://github.com/StevenConnors/migration-release-gate/pull/2) adds integer cents and forbids negative amounts. **Both statements pass the old gate.** Yet a −$15 credit note violates the check during backfill, and a $25,000,000 invoice overflows a 32-bit integer in cents. The demo catches both failures, verifies a replacement, changes the services and proves they can switch back.
+Billing and invoicing share PostgreSQL. [The developer’s request](https://github.com/StevenConnors/demo-db-migration/pull/2) adds integer cents and forbids negative amounts. **Both statements pass the old gate.** Yet a −$15 credit note violates the check during backfill, and a $25,000,000 invoice overflows a 32-bit integer in cents. The demo catches both failures, verifies a replacement, changes the services and proves they can switch back.
 
 ## Run one complete migration
 
-Use Node 22.13+ with npm, and Docker Compose or PostgreSQL 16 server binaries. Start from this branch with `APP_DIR` and `RELEASE_DATABASE_URL` unset. The first run installs dependencies and starts local Postgres. Use an isolated dev machine with port 54329 reserved for this project.
+Use Node 22.13+ with npm, and Docker Compose or PostgreSQL 16 server binaries. Start from this branch with `APP_DIR` and `RELEASE_DATABASE_URL` unset. The first run checks out the billing app from [demo-db-migration](https://github.com/StevenConnors/demo-db-migration) at the pinned base commit, installs dependencies and starts local Postgres. Use an isolated dev machine with port 54329 reserved for this project.
 
 ```sh
 ./demo migration                  # one command; saved proposal, live tests, simulated approvals
-./demo migration --github --ui    # interactive review; requires git access to the original repo
+./demo migration --github --ui    # interactive review; fetches the pinned demo PR
 ```
 
 For the second command, open the **loopback URL printed by the CLI**. Omit `--github` to use the local scenario without fetching GitHub. The input PR is intentionally flawed; do not merge it. `--github` fetches and checks its pinned head and reads the legacy code from its base, never checking out or executing the head. The console rechecks the input on actions. It doesn't claim that the PR is still open or approved.
@@ -62,7 +62,7 @@ These older commands use the configured `billing` database. **`all` and `reset` 
 ./demo all
 ```
 
-That resets release, runs all 19 incoming migrations in `app/prs/` in order, and prints a scorecard. It exits non-zero if any migration lands differently than its first line says it should.
+That resets release, runs all 19 incoming migrations in the app's `app/prs/` in order, and prints a scorecard. It exits non-zero if any migration lands differently than its first line says it should.
 
 ```text
 fixture                             phase         expect  result    stopped at
@@ -190,7 +190,7 @@ Still open:
 
 | Path | Role |
 | --- | --- |
-| `app/` | Mock billing platform: schema, seed, both services, the legacy query contract, and 19 incoming migrations. See `app/README.md`. |
+| `.app-checkout/` | Git-ignored checkout of [demo-db-migration](https://github.com/StevenConnors/demo-db-migration) at the commit pinned in `migration-release-agent/bot/lib/app-source.ts`: the mock billing platform with schema, seed, both services, the legacy query contract and 19 incoming migrations. `./demo` creates it and refuses one with local changes. |
 | `migration-release-agent/` | The agent: classifier, pipeline, tools, skill, evals, and tests. See `migration-release-agent/README.md`. |
 | `demo` | One command for the scorecard, a single migration, status, or reset. |
 
