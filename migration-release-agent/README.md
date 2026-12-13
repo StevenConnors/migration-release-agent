@@ -10,6 +10,16 @@ npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/demo-db-migrati
 
 `bot/channels/github.ts` handles non-draft opened, updated, ready and reopened events for the one-file exercise. It pins the current base and head, rejects forks, unexpected paths and different SQL, and deduplicates revisions. It does not retroactively process past events. Use the root `./demo migration --github --ui` to revisit the [original request](https://github.com/StevenConnors/demo-db-migration/pull/2) with the saved solution instead.
 
+## Opt-in PR review comments (`GITHUB_POST_REVIEW=1`)
+
+By default, GitHub turns run silently and only stage a local review artifact. To have `bot/hooks/github-feedback.ts` post or update a single review-only advisory comment on the pull request when a GitHub turn completes, set `GITHUB_POST_REVIEW=1`:
+
+```sh
+GITHUB_POST_REVIEW=1 npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/demo-db-migration
+```
+
+When enabled, the hook reads the staged proposal from session KV (`proposal:<sessionId>`), verifies the pinned repository and pull request, and upserts one comment identified by `<!-- migration-release-agent:review:<pullNumber> -->` (updating in place on new commits rather than posting duplicates). When a single migration file has a safer replacement SQL, it also posts a `COMMENT`-only inline GitHub `suggestion` block. It never approves, requests changes, merges, pushes, or deploys.
+
 For a new SDK review, find `migration-proposal` in the playground or list `GET /migration-release-agent/v1/artifacts?kind=migration-proposal`. Download `GET /migration-release-agent/v1/artifacts/:id/content` using the same local server and identity. From the repository root:
 
 ```sh

@@ -46,6 +46,7 @@ export default defineTool({
       contentType: "application/json",
       source: "model",
     });
+    await ctx.host.kv.put(`proposal:${ctx.session.id}`, { ...summary, incomingSql, artifactId: artifact.id });
     return {
       ...summary, artifactId: artifact.id, download: `/v1/artifacts/${artifact.id}/content`,
       deployed: false,
