@@ -1,14 +1,22 @@
 # migration-release-agent
 
-Cloud agent for one job: take a migration pull request to release, but only when it is expand-only and survives every release stage.
+Grok investigates the invoice conversion and prepares a review artifact. The agent has no tool for deploying, approving, posting or merging. Run it from a **trusted checkout** containing the sibling `app/` directory. Never start the host from an incoming PR checkout.
 
-GitHub wakes the agent on an opened, updated, or ready pull request (`cursorAccount: true`, `cloud: true`). The watched repository is not in source. Pass it when you serve or deploy:
+From this directory, after `npm ci` and `npx agent-sdk login`, connect the read-only channel with an authorized GitHub account:
 
 ```sh
-npx agent-sdk serve --dir migration-release-agent --cursor-events --repo OWNER/REPO
+npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/migration-release-gate
 ```
 
-Until a real pull request carries a migration, the mock pull requests are the folders in `../app/prs`.
+`bot/channels/github.ts` handles non-draft opened, updated and ready events for the one-file exercise. It pins the current base and head, rejects forks, unexpected paths and different SQL, and deduplicates revisions. It does not retroactively process past events. Use the root `./demo migration --github --ui` to revisit the [original request](https://github.com/StevenConnors/migration-release-gate/pull/2) with the saved solution instead.
+
+For a new SDK review, find `migration-proposal` in the playground or list `GET /migration-release-agent/v1/artifacts?kind=migration-proposal`. Download `GET /migration-release-agent/v1/artifacts/:id/content` using the same local server and identity. From the repository root:
+
+```sh
+./demo migration --github --proposal /absolute/path/to/proposal.json --ui
+```
+
+Only the pinned exercise revision works in this GitHub runner. Omit `--github` for a **local playground** artifact. It must match the current inspection, exact reviewed migration and adapter digest. JSON is input, not an approval; the operator must still review and the runner retests. No downloaded JavaScript runs.
 
 ## Layout
 
@@ -18,7 +26,9 @@ Until a real pull request carries a migration, the mock pull requests are the fo
 | `bot/lib/pipeline.ts` | The release stages: target, lock, ledger, drift, rehearse, apply, verify. |
 | `bot/lib/schema.ts` | Catalog snapshots, the expand invariants, and schema diffs. |
 | `bot/lib/verify.ts` | The release app's queries in a rolled-back transaction, and the service boot. |
-| `bot/tools/` | `classify_migration`, `deploy_release`, `release_status`. |
+| `bot/tools/` | `inspect_change`, `propose_change`, `classify_migration`. |
+| `scripts/candidate.ts`, `scripts/rollout.ts` | Bind the trusted release to a proposal and guard each transition. |
+| `bot/lib/money.ts`, `bot/lib/traffic.ts` | Conversion experiments, batch worker, parity and service process checks. |
 | `scripts/gate.ts` | The CLI behind `../demo`. |
 | `test/` | Classifier unit tests and pipeline tests against Postgres. |
 
@@ -27,15 +37,15 @@ Until a real pull request carries a migration, the mock pull requests are the fo
 From the workspace root:
 
 ```sh
-./demo all                       # reset release, run all 19 fixtures, print the scorecard
-./demo expand-amount-cents       # one migration; exit 0 deployed, 2 refused
-./demo status                    # ledger, pending migrations, drift
+./demo migration                 # isolated replay, real database + services
+./demo migration --live --ui     # authenticated Grok turn, interactive approvals
 ```
 
-Tests (Postgres must be reachable; `./demo` starts it):
+After the demo, from `migration-release-agent/`:
 
 ```sh
 npm test
+node --test ../app/test/*.test.mjs
 ```
 
 ## Run the agent
@@ -46,7 +56,7 @@ Sign in once with `npx agent-sdk login` from this folder, then:
 npx agent-sdk dev --dir .
 ```
 
-Ask it: "The incoming pull request is fixture locking-customer-index. Deploy it to release if it is safe."
+Ask it: “Investigate the incoming migration to store invoice amounts in cents. Preserve existing behavior and prepare a reviewable proposal.” Look for `inspect_change` followed by `propose_change`, with file/line citations and a download route. This checks the model separately from the deterministic release tests.
 
 Checks that do not need a model key:
 
