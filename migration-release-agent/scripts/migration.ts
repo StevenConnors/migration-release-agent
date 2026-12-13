@@ -38,9 +38,9 @@ if (!values.ui) {
     await dropDatabase(mockUrl(id));
   }
 } else {
-  const host = "127.0.0.1:4177";
+  let host: string;
   const page = readFileSync(new URL("./review.html", import.meta.url));
-  createServer(async (req, res) => {
+  const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");
     if (req.headers.host !== host) return res.writeHead(403).end();
@@ -60,7 +60,11 @@ if (!values.ui) {
     } catch (err) {
       res.writeHead(409).end(JSON.stringify({ error: err instanceof Error ? err.message : String(err) }));
     }
-  }).listen(4177, "127.0.0.1", () => {
+  });
+  server.listen(0, "127.0.0.1", () => {
+    const address = server.address();
+    if (!address || typeof address === "string") throw new Error("Missing local review port.");
+    host = `127.0.0.1:${address.port}`;
     console.log(`Review at http://${host} · to reopen this database add --resume ${id}`);
   });
 }

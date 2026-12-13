@@ -216,16 +216,23 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         assert.equal((await c.query(`UPDATE invoices SET amount_cents=-1500
           WHERE id='credit' AND amount_cents=-1499 AND amount_dollars=-15`)).rowCount, 1);
       }
+      // The POST runs in its own service transaction. Only accept its receipt
+      // on retry if this run previously committed the canary/write intent.
+      const retry = last.action === "canary" && action === "cutover";
+      const written = retry && (await c.query("SELECT 1 FROM invoices WHERE id='after'")).rowCount === 1;
+      if (written) s.expected.after = "42.10";
       s.report = await parity(c, s.expected);
       if (!clean(s.report)) {
         await checkpoint("blocked", action, ["Cutover refused. Readers stay on dollars.", ...s.report.examples]);
       } else if (action === "cutover") {
         await readers(url, s.expected, "cents", "dual");
         await readers(url, s.expected, "cents", "cents");
-        const existing = await c.query("SELECT amount_dollars FROM invoices WHERE id='after'");
-        if (!existing.rowCount) {
+        if (!written) {
+          await checkpoint("ready", "canary", ["Cutover approved. Both readers matched; verifying a new invoice."]);
+          await c.query("COMMIT");
           await withService(url, "billing", "cents", base => write(base, "after", "42.10"));
-        } else assert.equal(existing.rows[0].amount_dollars, "42.10");
+          await c.query("BEGIN");
+        }
         s.expected.after = "42.10";
         await readers(url, s.expected, "cents", "cents");
         s.report = await parity(c, s.expected);

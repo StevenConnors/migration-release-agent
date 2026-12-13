@@ -49,3 +49,20 @@ test("drift blocks release even after rehearsal; database selector cannot name b
   await withClient(mockUrl(id), c => c.query("ALTER TABLE invoices ADD COLUMN manual text"));
   await assert.rejects(advance(id, input, 1, "approve"), /Schema drift/);
 });
+
+test("a retry after the canary POST commits verifies the existing invoice without writing twice", async t => {
+  const input = candidate();
+  const id = await startRun(input);
+  t.after(() => dropDatabase(mockUrl(id)));
+  let run = await status(id, input);
+  for (const action of ["investigate", "approve", "resume", "cutover"] as const) {
+    run = await advance(id, input, run.current.seq, action);
+  }
+  // Model the crash window: the service committed but the final event didn't.
+  await withClient(mockUrl(id), c => c.query("DELETE FROM migration_events WHERE seq=$1", [run.current.seq]));
+  const interrupted = await status(id, input);
+  assert.equal(interrupted.current.action, "canary");
+  run = await advance(id, input, interrupted.current.seq, "cutover");
+  assert.equal(run.current.state.stage, "switched");
+  assert.equal(run.invoices.filter(row => row.id === "after").length, 1);
+});
