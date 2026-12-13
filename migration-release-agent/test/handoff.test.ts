@@ -356,7 +356,14 @@ test("activity hook writes handoff bundle for generalized proposal artifact with
   const inspectionId = digest(JSON.stringify({ pin, evidence: initialEvidence }));
 
   const generalizedProposal = {
-    ...makeProposal({ inspectionId }),
+    ...makeProposal({
+      inspectionId,
+      findings: [
+        "app/db/schema.sql:4 exceeds the integer range at app/migrations/invoice-cents.sql:1 after conversion; app/test/invoices.test.mjs:75 verifies 25000000.00.",
+        "app/migrations/invoice-cents.sql:2 blocks credits from app/services/legacy-queries.mjs:27 on backfill.",
+        "app/services/billing/server.mjs:3 and app/services/invoicing/server.mjs:3 share app/services/http.mjs:3.",
+      ],
+    }),
     verdict: "changes_requested",
     migrationPath,
     migrationPaths: [migrationPath],

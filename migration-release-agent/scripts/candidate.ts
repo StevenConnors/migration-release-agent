@@ -7,7 +7,7 @@ import { adapterDir, appRoot } from "../bot/lib/app-root.js";
 import { appSource } from "../bot/lib/app-source.js";
 import { agentActivity, followSessionEvents, formatActivity, modelId, parseTrace } from "./activity.js";
 import {
-  checkCitations, digest, excerpt, incomingSql, migrationPath, repository, sources, validateProposal,
+  checkCitations, digest, excerpt, incomingSql, isSafeAppPath, migrationPath, readNumberedLines, repository, sources, validateProposal,
 } from "../bot/lib/proposal.js";
 
 // The one-file request used to build this Cloud Agent example. The default
@@ -129,7 +129,28 @@ export function candidate(github = false, artifact?: string) {
     excerpt(migrationPath, incomingSql),
     ...sources.map(file => excerpt(file, github ? git("show", `${request.baseSha}:${file}`) : local(file))),
   ];
-  checkCitations(findings, evidence);
+  const generalized = typeof input.verdict === "string";
+  const citationEvidence = generalized
+    ? [readNumberedLines(migrationPath, incomingSql)]
+    : [...evidence];
+  const knownPaths = new Set(citationEvidence.map(e => e.path));
+  for (const finding of findings) {
+    for (const ref of finding.match(/\bapp\/[\w./-]+:\d+\b/g) ?? []) {
+      const file = ref.slice(0, ref.lastIndexOf(":"));
+      if (knownPaths.has(file) || !isSafeAppPath(file)) continue;
+      try {
+        const text = github ? git("show", `${request.baseSha}:${file}`) : local(file);
+        citationEvidence.push(readNumberedLines(file, text));
+        knownPaths.add(file);
+      } catch {
+        // Leave missing/non-existent paths unpopulated so checkCitations rejects them.
+      }
+    }
+  }
+  const requiredPaths = generalized
+    ? [migrationPath, "app/db/schema.sql"]
+    : [migrationPath, ...sources];
+  checkCitations(findings, citationEvidence, requiredPaths);
   const adapter = readFileSync(path.join(adapterDir("invoice-cents"), "amounts.mjs"), "utf8");
   if (artifact) {
     const pin = github ? request : null;
