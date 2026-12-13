@@ -336,3 +336,95 @@ test("tampered agentActivity or handoff metadata never alters candidate hash, SQ
   assert.notEqual(view.mode, "live");
   assert.notEqual(view.mode, "github");
 });
+
+test("activity hook writes handoff bundle for generalized proposal artifact with extra metadata keys", async () => {
+  const temp = mkdtempSync(join(tmpdir(), "handoff-generalized-"));
+  const stateRoot = join(temp, "state");
+  const sessionId = "ses_gen_pr2";
+  const artifactId = "art_gen_pr2";
+
+  const local = (file: string) => readFileSync(join(appRoot(), "..", file), "utf8");
+  const initialEvidence = [
+    excerpt(migrationPath, incomingSql),
+    excerpt("app/db/schema.sql", local("app/db/schema.sql")),
+  ];
+  const fullEvidence = [
+    ...initialEvidence,
+    ...sources.filter((f) => f !== "app/db/schema.sql").map((file) => excerpt(file, local(file))),
+  ];
+  const pin = { pullNumber: appSource.pullNumber, baseSha: appSource.baseSha, headSha: appSource.headSha };
+  const inspectionId = digest(JSON.stringify({ pin, evidence: initialEvidence }));
+
+  const generalizedProposal = {
+    ...makeProposal({ inspectionId }),
+    verdict: "changes_requested",
+    migrationPath,
+    migrationPaths: [migrationPath],
+    incomingSql,
+    classification: {
+      sha256: digest(incomingSql),
+      phase: "expand",
+      deployable: true,
+      concurrent: false,
+      statements: [],
+      rollbackSql: ["ALTER TABLE invoices DROP COLUMN IF EXISTS amount_cents;"],
+    },
+    evidence: fullEvidence,
+  };
+
+  mkdirSync(join(stateRoot, "sessions", sessionId), { recursive: true });
+  mkdirSync(join(stateRoot, "artifacts", "content"), { recursive: true });
+  writeFileSync(
+    join(stateRoot, "artifacts", "content", artifactId),
+    JSON.stringify(generalizedProposal, null, 2),
+  );
+  writeFileSync(
+    join(stateRoot, "sessions", sessionId, "events.ndjson"),
+    [
+      JSON.stringify({ type: "session.created", at: "2026-12-13T11:40:00.000Z", data: { model: "grok-4.7" } }),
+      JSON.stringify({
+        type: "actions.requested",
+        at: "2026-12-13T11:40:01.000Z",
+        data: { calls: [{ callId: "c1", toolName: "propose_change", input: { verdict: "changes_requested" } }] },
+      }),
+      JSON.stringify({
+        type: "action.result",
+        at: "2026-12-13T11:40:02.000Z",
+        data: {
+          callId: "c1",
+          toolName: "propose_change",
+          isError: false,
+          output: JSON.stringify({ ...generalizedProposal, artifactId }),
+        },
+      }),
+    ].join("\n") + "\n",
+  );
+
+  await activityHook.events["turn.completed"]!(
+    { type: "turn.completed", at: "2026-12-13T11:40:03.000Z", data: {} } as never,
+    {
+      stateRoot,
+      session: {
+        id: sessionId,
+        channelId: "github",
+        continuationKey: `cont:github-pr:${appSource.repository}#${appSource.pullNumber}`,
+      },
+      channel: { id: "github" },
+    } as never,
+  );
+
+  const latestPr = join(stateRoot, "handoffs", `latest-pr-${appSource.pullNumber}.json`);
+  const latestGithub = join(stateRoot, "handoffs", "latest-github.json");
+  assert.equal(existsSync(latestPr), true);
+  assert.equal(existsSync(latestGithub), true);
+
+  const resolved = resolveLatestGitHubHandoff({ stateRoot });
+  assert.equal(resolved.file, latestPr);
+  assert.ok(resolved.activity);
+  assert.equal(resolved.activity.steps.length, 1);
+
+  // Verify candidate(true, ...) accepts the generalized 2-file GitHub inspectionId.
+  const loaded = loadCandidate(true, resolved.file);
+  assert.equal(loaded.imported, true);
+  assert.equal(loaded.sql, "ALTER TABLE invoices ADD COLUMN amount_cents bigint;");
+});

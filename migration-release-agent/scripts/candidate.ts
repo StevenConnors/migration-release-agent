@@ -133,7 +133,13 @@ export function candidate(github = false, artifact?: string) {
   const adapter = readFileSync(path.join(adapterDir("invoice-cents"), "amounts.mjs"), "utf8");
   if (artifact) {
     const pin = github ? request : null;
-    if (input.inspectionId !== digest(JSON.stringify({ pin, evidence })) ||
+    const validInspectionIds = new Set([
+      digest(JSON.stringify({ pin, evidence })),
+      // Generalized GitHub inspect_change seeds initial evidence with the migration file and schema.sql,
+      // then loads additional files via read_repo_file.
+      digest(JSON.stringify({ pin, evidence: evidence.slice(0, 2) })),
+    ]);
+    if (!validInspectionIds.has(input.inspectionId) ||
         input.adapter?.sha256 !== digest(adapter) || input.repository !== repository ||
         input.signedCents !== true || input.dualWrite !== true) {
       throw new Error("The supplied proposal does not match these sources and adapter.");

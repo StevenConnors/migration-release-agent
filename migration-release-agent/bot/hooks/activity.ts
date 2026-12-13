@@ -169,7 +169,15 @@ async function recordTurn(event: SessionEvent, ctx: HookContext) {
 
   // Only persist a handoff bundle if the proposal passes validation.
   if (typeof proposal.verdict === "string") {
-    const parsedProposal = proposalInput.parse(proposal);
+    const parsedProposal = proposalInput.parse({
+      inspectionId: proposal.inspectionId,
+      verdict: proposal.verdict,
+      ...(proposal.sql !== undefined ? { sql: proposal.sql } : {}),
+      findings: proposal.findings,
+      plan: proposal.plan,
+      ...(proposal.signedCents !== undefined ? { signedCents: proposal.signedCents } : {}),
+      ...(proposal.dualWrite !== undefined ? { dualWrite: proposal.dualWrite } : {}),
+    });
     const parsedClassification = classificationSummary.safeParse(proposal.classification);
     if (typeof proposal.incomingSql === "string" && parsedClassification.success) {
       await validateReviewProposal(parsedProposal, {
