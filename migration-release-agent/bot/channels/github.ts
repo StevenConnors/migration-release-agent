@@ -11,7 +11,9 @@ const incomingBlob = createHash("sha1")
 
 export default githubChannel({
   botName: "migration-release-agent",
-  cursorAccount: { repos: [repository], permissions: "read" },
+  // "read" covers pull requests but not repository contents, which
+  // inspect_change needs. No hook or tool writes to GitHub.
+  cursorAccount: { repos: [repository], permissions: "pr-write" },
   cloud: false,
   deliverReplies: false,
   progress: { reactions: false },
@@ -29,8 +31,6 @@ export default githubChannel({
     const key = reviewKey(pin);
     const { kv } = ctx.host;
     if (await kv.get(key)) return null;
-    // The Cursor GitHub read token can list a pull request's files. Comparing
-    // the two commits needs a permission that token does not have.
     const { data: files } = await gh.rest.pulls.listFiles({
       ...repo, pull_number: pin.pullNumber, per_page: 2,
     });

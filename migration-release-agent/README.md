@@ -2,7 +2,7 @@
 
 Grok investigates the invoice conversion and prepares a review artifact. The agent has no tool for deploying, approving, posting or merging. Run it from a **trusted checkout** containing the sibling `app/` directory. Never start the host from an incoming PR checkout.
 
-From this directory, after `npm ci` and `npx agent-sdk login`, connect the read-only channel with an authorized GitHub account:
+From this directory, after `npm ci` and `npx agent-sdk login`, connect the channel with an authorized GitHub account. It requests Cursor's `pr-write` tier because the `read` tier cannot read repository files; the agent never writes to GitHub:
 
 ```sh
 npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/migration-release-gate
