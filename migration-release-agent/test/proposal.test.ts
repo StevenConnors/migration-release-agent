@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { getGitHubChannelOptions, type GitHubEventContext } from "@grok/agent-sdk/channels/github";
 import { createMemoryKv } from "@grok/agent-sdk/kv";
@@ -11,6 +13,7 @@ import {
 } from "../bot/lib/proposal.js";
 import inspect from "../bot/tools/inspect_change.js";
 import propose from "../bot/tools/propose_change.js";
+import { candidate as handoff, fromTrajectory } from "../scripts/candidate.js";
 
 const sql = "ALTER TABLE invoices ADD COLUMN amount_cents bigint;";
 const candidate = {
@@ -57,7 +60,7 @@ test("the portable handoff returns only normalized, allowlisted SQL and findings
   }
 });
 
-test("playground: actual numbered evidence, model decisions and downloadable review only", async () => {
+test("playground: actual numbered evidence, model decisions and downloadable review only", async t => {
   const { ctx, artifacts } = session();
   await assert.rejects(call(inspect, ctx, { path: "other" }));
   const result = inspection.parse(await call(inspect, ctx));
@@ -72,7 +75,7 @@ test("playground: actual numbered evidence, model decisions and downloadable rev
     { findings: [...candidate.findings, "app/db/schema.sql:9999 missing line"] }, { code: "other" },
   ]) await assert.rejects(call(propose, ctx, { ...input, ...invalid }));
   assert.equal(artifacts.length, 0);
-  await call(propose, ctx, input);
+  const output = await call(propose, ctx, input);
   const [tag] = artifacts;
   assert.equal(tag.kind, "migration-proposal");
   assert.equal(tag.contentType, "application/json");
@@ -82,6 +85,20 @@ test("playground: actual numbered evidence, model decisions and downloadable rev
   assert.deepEqual(artifact.plan, input.plan);
   assert.equal(artifact.adapter.sha256, digest(artifact.adapter.contents));
   assert.match(artifact.adapter.contents, /UPDATE invoices/);
+  const temp = mkdtempSync(join(tmpdir(), "proposal-"));
+  t.after(() => rmSync(temp, { recursive: true }));
+  const file = join(temp, "candidate.json");
+  const trajectory = (toolCalls: unknown[]) => ({ ok: true, trajectory: { ok: true, turns: [{ toolCalls }] } });
+  const inspected = { toolName: "inspect_change", isError: false, output: result };
+  const staged = { toolName: "propose_change", isError: false, output };
+  assert.throws(() => fromTrajectory(trajectory([staged, inspected])));
+  assert.throws(() => fromTrajectory(trajectory([inspected, { ...staged, isError: true }])));
+  for (const proposal of [artifact, fromTrajectory(trajectory([inspected, staged]))]) {
+    writeFileSync(file, JSON.stringify(proposal));
+    assert.equal(handoff(false, file).sql, sql);
+    writeFileSync(file, JSON.stringify({ ...proposal, inspectionId: "old" }));
+    assert.throws(() => handoff(false, file), /does not match/);
+  }
   ctx.session.id = "another";
   await assert.rejects(call(propose, ctx, input), /inspect_change/);
 });

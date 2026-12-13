@@ -1,14 +1,21 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
-import { candidate } from "./candidate.js";
+import { candidate, liveProposal } from "./candidate.js";
 import { advance, mockUrl, startRun, status } from "./rollout.js";
 import { dropDatabase } from "../bot/lib/db.js";
 
 const { values } = parseArgs({ options: {
-  ui: { type: "boolean" }, github: { type: "boolean" },
+  ui: { type: "boolean" }, github: { type: "boolean" }, live: { type: "boolean" },
   proposal: { type: "string" }, resume: { type: "string" },
 } });
+if (values.live && (values.proposal || values.github || values.resume || !values.ui)) {
+  throw new Error("Use --live --ui for a new SDK playground run, or --github --proposal FILE --ui for a GitHub artifact.");
+}
+if (values.live) {
+  candidate(); // Check environment and local files before starting a paid model turn.
+  values.proposal = liveProposal();
+}
 const load = () => candidate(values.github, values.proposal);
 const input = load();
 if (values.resume && !values.ui) throw new Error("Resume requires --ui for interactive approvals.");

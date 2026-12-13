@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { z } from "zod/v4";
 import { appRoot } from "../bot/lib/app-root.js";
 import {
   checkCitations, digest, excerpt, incomingSql, migrationPath, repository, sources, validateProposal,
@@ -28,6 +29,42 @@ function git(...args: string[]) {
   return execFileSync("git", args, {
     cwd: appRoot(), encoding: "utf8", timeout: 15000, stdio: ["ignore", "pipe", "inherit"],
   }).trimEnd();
+}
+
+// Consume only a successful inspection and proposal, never free-form text.
+export function fromTrajectory(value: unknown) {
+  const call = z.object({ toolName: z.string(), isError: z.boolean(), output: z.unknown() });
+  const { trajectory } = z.object({
+    ok: z.literal(true),
+    trajectory: z.object({ ok: z.literal(true), turns: z.array(z.object({ toolCalls: z.array(call) })) }),
+  }).parse(value);
+  const calls = trajectory.turns.flatMap(t => t.toolCalls).filter(c => !c.isError);
+  const names = calls.map(c => c.toolName);
+  const inspection = names.lastIndexOf("inspect_change");
+  const staged = names.lastIndexOf("propose_change");
+  if (inspection === -1 || staged <= inspection) throw new Error("No reviewed candidate. Release remains closed.");
+  const output = calls[staged].output;
+  return typeof output === "string" ? JSON.parse(output) : output;
+}
+
+export function liveProposal() {
+  const sdk = path.resolve("node_modules/.bin/agent-sdk");
+  const args = ["run", "--dir", ".", "--json", "--no-stream", "--no-trace", "--message",
+    "Investigate the incoming migration to store invoice amounts in cents. Preserve existing behavior. Prepare a reviewable proposal."];
+  function run(extra: string[]) {
+    const result = execFileSync(sdk, [...args, ...extra], {
+      encoding: "utf8", timeout: 210_000, maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "inherit"],
+    });
+    return JSON.parse(result);
+  }
+  if (!run(["--dry-run"]).dryRun) throw new Error("SDK preview failed.");
+  const proposal = fromTrajectory(run([]));
+  validateProposal(proposal);
+  const file = `.agent-serve/invoice-${Date.now()}.json`;
+  mkdirSync(".agent-serve", { recursive: true });
+  writeFileSync(file, JSON.stringify(proposal, null, 2), { mode: 0o600, flag: "wx" });
+  console.log(`SDK review complete. Resume with --proposal ${path.resolve(file)}`);
+  return file;
 }
 
 export function candidate(github = false, artifact?: string) {
