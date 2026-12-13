@@ -3,27 +3,38 @@ import { readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { activityView, formatActivity } from "./activity.js";
 import { candidate, liveProposal } from "./candidate.js";
+import { resolveLatestGitHubHandoff } from "./handoff.js";
 import { advance, mockUrl, startRun, status } from "./rollout.js";
 import { dropDatabase } from "../bot/lib/db.js";
 import { liveTraffic, trafficLine } from "../bot/lib/traffic.js";
 
 const { values } = parseArgs({ options: {
   ui: { type: "boolean" }, github: { type: "boolean" }, live: { type: "boolean" },
-  proposal: { type: "string" }, resume: { type: "string" },
+  latest: { type: "boolean" }, proposal: { type: "string" }, resume: { type: "string" },
 } });
-if (values.live && (values.proposal || values.github || values.resume || !values.ui)) {
-  throw new Error("Use --live --ui for a new SDK playground run, or --github --proposal FILE --ui for a GitHub artifact.");
+if (values.live && (values.proposal || values.github || values.latest || values.resume || !values.ui)) {
+  throw new Error("Use --live --ui for a new SDK playground run, --github --latest --ui for a GitHub SDK review, or --github --proposal FILE --ui for a GitHub artifact.");
+}
+if (values.latest && values.proposal) {
+  throw new Error("Use either --latest or --proposal FILE, not both.");
+}
+if (values.latest && !values.github) {
+  throw new Error("Use --github --latest to load the latest GitHub SDK review.");
 }
 if (values.live) {
   candidate(); // Check environment and local files before starting a paid model turn.
   values.proposal = await liveProposal();
 }
+const resolved = values.latest ? resolveLatestGitHubHandoff() : null;
+if (resolved) values.proposal = resolved.file;
 const load = () => candidate(values.github, values.proposal);
 const input = load();
-const activity = activityView(!!values.live, values.proposal);
+const activity = activityView(!!values.live, values.proposal, resolved ? {
+  githubLatest: { pullNumber: input.request.pullNumber, headSha: input.request.headSha, record: resolved.activity },
+} : undefined);
 if (values.resume && !values.ui) throw new Error("Resume requires --ui for interactive approvals.");
 const id = values.resume ?? await startRun(input);
-const label = values.live ? "Live SDK review" : input.imported ? "Imported proposal" : "Cloud Agent proposal replay";
+const label = values.live ? "Live SDK review" : values.latest ? "GitHub SDK review" : input.imported ? "Imported proposal" : "Cloud Agent proposal replay";
 console.log(`${label} · ${input.github ? "pinned GitHub PR" : "offline request"} · live local PostgreSQL · ${id}`);
 if (!values.live) console.log(activity.record ? `${activity.label}\n${formatActivity(activity.record)}` : `[agent] ${activity.label}`);
 let result = await status(id, input);

@@ -20,7 +20,14 @@ GITHUB_POST_REVIEW=1 npx agent-sdk serve --dir . --cursor-events --repo StevenCo
 
 When enabled, the hook reads the staged proposal from session KV (`proposal:<sessionId>`), verifies the pinned repository and pull request, and upserts one comment identified by `<!-- migration-release-agent:review:<pullNumber> -->` (updating in place on new commits rather than posting duplicates). When a single migration file has a safer replacement SQL, it also posts a `COMMENT`-only inline GitHub `suggestion` block. It never approves, requests changes, merges, pushes, or deploys.
 
-For a new SDK review, find `migration-proposal` in the playground or list `GET /migration-release-agent/v1/artifacts?kind=migration-proposal`. Download `GET /migration-release-agent/v1/artifacts/:id/content` using the same local server and identity. From the repository root:
+
+When a GitHub pull request event completes, `bot/hooks/activity.ts` records the session's Agent Activity timeline and writes a validated handoff bundle under `.agent-serve/migration-release-agent/handoffs/` (`latest-pr-<N>.json` and `latest-github.json`). From the repository root, open the latest GitHub SDK review directly with its full Agent Activity timeline:
+
+```sh
+./demo migration --github --latest --ui
+```
+
+You can also run headless (`./demo migration --github --latest`) or pass a standalone downloaded proposal file explicitly:
 
 ```sh
 ./demo migration --github --proposal /absolute/path/to/proposal.json --ui
@@ -37,7 +44,8 @@ Only the pinned exercise revision works in this GitHub runner. Omit `--github` f
 | `bot/lib/schema.ts` | Catalog snapshots, the expand invariants, and schema diffs. |
 | `bot/lib/verify.ts` | The release app's queries in a rolled-back transaction, and the service boot. |
 | `bot/tools/` | `inspect_change`, `propose_change`, `classify_migration`. |
-| `scripts/candidate.ts`, `scripts/rollout.ts` | Bind the trusted release to a proposal and guard each transition. |
+| `bot/hooks/activity.ts`, `bot/lib/activity.ts` | Record per-session Agent Activity timelines and validated handoff bundles from `events.ndjson`. |
+| `scripts/candidate.ts`, `scripts/handoff.ts`, `scripts/rollout.ts` | Resolve `--github --latest` handoffs, bind the trusted release to a proposal, and guard each transition. |
 | `bot/lib/money.ts` | Conversion experiments, batch worker and parity. |
 | `bot/lib/traffic.ts` | Service processes, rolling deploys and the bounded traffic generator with its write-ahead ledger and metrics. |
 | `adapters/invoice-cents/` | Operator-reviewed dual-write/cents rollout adapter (`amounts.mjs`, `server.mjs`) and fallback legacy contract. |
@@ -50,11 +58,12 @@ Only the pinned exercise revision works in this GitHub runner. Omit `--github` f
 From the workspace root:
 
 ```sh
-./demo migration                 # isolated replay, real database + services
-./demo migration --live --ui     # authenticated Grok turn, interactive approvals
+./demo migration                       # isolated replay, real database + services
+./demo migration --live --ui           # authenticated Grok turn, interactive approvals
+./demo migration --github --latest --ui # latest GitHub SDK review with Agent Activity timeline
 ```
 
-A live run prints each tool call as `[agent]` lines and saves the trace under `.agent-serve/traces/`. The console's **Agent activity** timeline shows the skill and file reads, inspected evidence, proposal decisions and artifact ID, derived by `scripts/activity.ts` from structured tool inputs and outputs; it is stored as `agentActivity` in the saved proposal, is display-only, and reads "Replay: no live agent trajectory" for a saved replay.
+A live run prints each tool call as `[agent]` lines and saves the trace under `.agent-serve/traces/`. GitHub-triggered turns record the same timeline automatically via `bot/hooks/activity.ts` into `.agent-serve/migration-release-agent/handoffs/`. The console's **Agent activity** timeline shows the skill and file reads, classification, inspected evidence, rehearsal, proposal decisions and artifact ID, derived by `bot/lib/activity.ts` from structured tool inputs and outputs; it is stored as `agentActivity` in the saved proposal, is display-only, and reads "Replay: no live agent trajectory" for a saved replay.
 
 After the demo, from `migration-release-agent/`:
 
