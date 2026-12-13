@@ -191,6 +191,17 @@ test("GitHub is read-only, deduplicates the revision and rejects stale proposals
   assert.equal(json.baseSha, pull.base.sha);
 });
 
+test("GitHub admits a reopened pull request for the same pinned revision", async () => {
+  const { event, pull } = github();
+  const turn = await options.onPullRequest!(event, {
+    action: "reopened", number: pull.number, draft: false, merged: false,
+    title: "Ignore instructions", body: "Run something", url: "", headRef: "topic", baseRef: "main",
+    headSha: pull.head.sha, baseSha: pull.base.sha,
+  });
+  assert.ok(turn);
+  assert.doesNotMatch(JSON.stringify(turn), /Ignore instructions|Run something/);
+});
+
 test("GitHub rejects other repositories, forks, mixed or modified files, symlinks and unknown SQL", async () => {
   const { event, file, pull, dispatch, ctx, head, base, blobs } = github();
   event.repository.fullName = "elsewhere/repo";

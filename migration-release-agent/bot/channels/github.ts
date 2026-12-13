@@ -20,7 +20,7 @@ export default githubChannel({
   async onPullRequest(ctx, pr) {
     if (ctx.repository.fullName !== repository || ctx.repository.owner !== repo.owner ||
         ctx.repository.name !== repo.repo || pr.draft || pr.merged ||
-        !["opened", "synchronize", "ready_for_review"].includes(pr.action)) return null;
+        !["opened", "synchronize", "ready_for_review", "reopened"].includes(pr.action)) return null;
 
     const gh = await ctx.github.getOctokit();
     const pin = await currentPull(gh, pr.number);

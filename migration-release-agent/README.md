@@ -8,7 +8,7 @@ From this directory, after `npm ci` and `npx agent-sdk login`, connect the read-
 npx agent-sdk serve --dir . --cursor-events --repo StevenConnors/migration-release-gate
 ```
 
-`bot/channels/github.ts` handles non-draft opened, updated and ready events for the one-file exercise. It pins the current base and head, rejects forks, unexpected paths and different SQL, and deduplicates revisions. It does not retroactively process past events. Use the root `./demo migration --github --ui` to revisit the [original request](https://github.com/StevenConnors/migration-release-gate/pull/2) with the saved solution instead.
+`bot/channels/github.ts` handles non-draft opened, updated, ready and reopened events for the one-file exercise. It pins the current base and head, rejects forks, unexpected paths and different SQL, and deduplicates revisions. It does not retroactively process past events. Use the root `./demo migration --github --ui` to revisit the [original request](https://github.com/StevenConnors/migration-release-gate/pull/2) with the saved solution instead.
 
 For a new SDK review, find `migration-proposal` in the playground or list `GET /migration-release-agent/v1/artifacts?kind=migration-proposal`. Download `GET /migration-release-agent/v1/artifacts/:id/content` using the same local server and identity. From the repository root:
 
