@@ -167,7 +167,7 @@ function github() {
   return { ctx, artifacts, pull, file, event, dispatch, head, base, blobs };
 }
 
-test("GitHub is read-only, deduplicates the revision and rejects stale proposals after a new head", async () => {
+test("GitHub posts nothing, deduplicates the revision and rejects stale proposals after a new head", async () => {
   assert.deepEqual(options.cursorAccount, { repos: [repository], permissions: "pr-write" });
   assert.equal(options.progress?.reactions, false);
   assert.equal(options.deliverReplies, false);

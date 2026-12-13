@@ -23,7 +23,7 @@ Each run uses a fresh local `mig_*` database, not `billing`. CLI replay deletes 
 
 ## Where the AI runs
 
-`./demo migration --live --ui` starts a billable Grok SDK turn on the bundled scenario after you sign in. It requires a successful inspection followed by a proposal, never falls back silently, and saves the proposal for reuse. A live GitHub event uses the **separate** [read-only SDK channel and artifact handoff](migration-release-agent/README.md). Replay uses a saved Cloud Agent solution, **not** a recording of a Grok turn. PostgreSQL work and HTTP requests run each time.
+`./demo migration --live --ui` starts a billable Grok SDK turn on the bundled scenario after you sign in. It requires a successful inspection followed by a proposal, never falls back silently, and saves the proposal for reuse. A live GitHub event uses the **separate** [SDK channel and artifact handoff](migration-release-agent/README.md). Replay uses a saved Cloud Agent solution, **not** a recording of a Grok turn. PostgreSQL work and HTTP requests run each time.
 
 ```mermaid
 sequenceDiagram
