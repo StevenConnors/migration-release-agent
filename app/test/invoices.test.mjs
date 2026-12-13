@@ -103,6 +103,9 @@ for (const service of ["billing", "invoicing"]) {
         await db.query("UPDATE invoices SET amount_cents = NULL");
         await request("GET", "", undefined, 500);
       }
+      await request("POST", "", { ...invoice, id: "legacy-client", amount_dollars: 12.5 }, 201);
+      const result = await db.query("SELECT amount_dollars FROM invoices WHERE id='legacy-client'");
+      assert.equal(result.rows[0].amount_dollars, "12.50");
     });
   }
 }

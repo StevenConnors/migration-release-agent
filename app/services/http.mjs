@@ -35,8 +35,10 @@ export function startService(name, defaultPort) {
       const patch = req.method === "PATCH" && /^\/invoices\/([^/?]+)$/.exec(req.url);
       if (patch || (req.method === "POST" && req.url === "/invoices")) {
         const body = await readJson(req);
-        // Keep the released POST contract; new writes take decimal strings only.
-        if ((patch || mode !== "legacy") && !isDecimal(body?.amount_dollars)) {
+        // Keep accepting JSON numbers on legacy POSTs. The new PATCH route
+        // requires decimal text. PostgreSQL normalizes both representations.
+        const amount = body?.amount_dollars;
+        if (!isDecimal(amount) && (patch || !Number.isFinite(amount))) {
           return send(res, 400, { error: "amount_dollars must be a decimal string" });
         }
         if (patch) {
