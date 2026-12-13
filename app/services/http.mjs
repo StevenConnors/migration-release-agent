@@ -1,6 +1,14 @@
 import http from "node:http";
 import pg from "pg";
-import { insertInvoice, listInvoices } from "./legacy-queries.mjs";
+import * as legacy from "./legacy-queries.mjs";
+
+const mode = process.env.INVOICE_MODE ?? "legacy";
+if (!["legacy", "dual", "cents"].includes(mode)) {
+  throw new Error("INVOICE_MODE must be legacy, dual, or cents");
+}
+const writer = mode === "legacy" ? legacy : await import("./amounts.mjs");
+const source = mode === "cents" ? "cents" : "dollars";
+const { listInvoices } = source === "cents" ? writer : legacy;
 
 export function startService(name, defaultPort) {
   const pool = new pg.Pool({
@@ -18,11 +26,26 @@ export function startService(name, defaultPort) {
       }
       if (req.method === "GET" && req.url === "/invoices") {
         const { rows } = await pool.query(listInvoices);
+        res.setHeader("x-invoice-source", source);
+        if (source === "cents" && rows.some((row) => row.amount_dollars === null)) {
+          return send(res, 500, { error: "missing amount_cents" });
+        }
         return send(res, 200, rows);
       }
-      if (req.method === "POST" && req.url === "/invoices") {
+      const patch = req.method === "PATCH" && /^\/invoices\/([^/?]+)$/.exec(req.url);
+      if (patch || (req.method === "POST" && req.url === "/invoices")) {
         const body = await readJson(req);
-        await pool.query(insertInvoice, [
+        // Keep the released POST contract; new writes take decimal strings only.
+        if ((patch || mode !== "legacy") && !isDecimal(body?.amount_dollars)) {
+          return send(res, 400, { error: "amount_dollars must be a decimal string" });
+        }
+        if (patch) {
+          const id = decodeURIComponent(patch[1]);
+          const { rowCount } = await pool.query(writer.updateAmount, [id, body.amount_dollars]);
+          if (!rowCount) return send(res, 404, { error: "invoice not found" });
+          return send(res, 200, { id });
+        }
+        await pool.query(writer.insertInvoice, [
           body.id,
           body.customer_name,
           body.amount_dollars,
@@ -32,12 +55,17 @@ export function startService(name, defaultPort) {
       }
       send(res, 404, { error: "not found" });
     } catch (error) {
+      if (error instanceof SyntaxError || error instanceof URIError || error.code === "22003") {
+        return send(res, 400, { error: "invalid request or amount out of range" });
+      }
       send(res, 500, { error: error instanceof Error ? error.message : String(error) });
     }
   });
 
   server.listen(port, "127.0.0.1", () => {
-    console.log(`${name} listening on ${port}`);
+    const boundPort = server.address().port;
+    console.log(`${name} listening on ${boundPort}`);
+    process.send?.(boundPort);
   });
 
   const stop = () => {
@@ -46,6 +74,11 @@ export function startService(name, defaultPort) {
   };
   process.on("SIGTERM", stop);
   process.on("SIGINT", stop);
+  process.once("disconnect", stop);
+}
+
+function isDecimal(amount) {
+  return typeof amount === "string" && /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(amount);
 }
 
 function send(res, status, body) {
