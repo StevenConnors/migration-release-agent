@@ -41,6 +41,8 @@ From the workspace root:
 ./demo migration --live --ui     # authenticated Grok turn, interactive approvals
 ```
 
+A live run prints each tool call as `[agent]` lines and saves the trace under `.agent-serve/traces/`. The console's **Agent activity** timeline shows the skill and file reads, inspected evidence, proposal decisions and artifact ID, derived by `scripts/activity.ts` from structured tool inputs and outputs; it is stored as `agentActivity` in the saved proposal, is display-only, and reads "Replay: no live agent trajectory" for a saved replay.
+
 After the demo, from `migration-release-agent/`:
 
 ```sh
