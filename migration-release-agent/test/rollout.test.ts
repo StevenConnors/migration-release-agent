@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dropDatabase, withClient } from "../bot/lib/db.js";
+import { isTraffic } from "../bot/lib/traffic.js";
 import { candidate } from "../scripts/candidate.js";
 import { actions, advance, mockUrl, startRun, status } from "../scripts/rollout.js";
 
@@ -23,7 +24,8 @@ test("two approvals, a resume, a refused cutover and a reversible service rollou
   await assert.rejects(advance(id, input, run.current.seq, "cutover"), /Cannot cutover/);
   run = await advance(id, input, run.current.seq, "resume");
   assert.equal(run.current.state.stage, "ready");
-  assert.equal(run.current.state.report!.rows, 9);
+  assert.equal(run.current.state.report!.rows, Object.keys(run.current.state.expected).length);
+  assert.equal(Object.keys(run.current.state.expected).filter(k => !isTraffic(k)).length, 9);
   const ready = run.current.seq;
   run = await advance(id, input, ready, "fault");
   assert.equal(run.current.state.stage, "blocked");
@@ -35,7 +37,9 @@ test("two approvals, a resume, a refused cutover and a reversible service rollou
   assert.equal(run.current.state.stage, "switched");
   run = await advance(id, input, run.current.seq, "revert");
   assert.equal(run.current.state.stage, "reverted");
-  assert.deepEqual(run.current.state.report, { rows: 10, missing: 0, mismatches: 0, unexpected: 0, examples: [] });
+  const expected = Object.keys(run.current.state.expected);
+  assert.equal(expected.filter(k => !isTraffic(k)).length, 10);
+  assert.deepEqual(run.current.state.report, { rows: expected.length, missing: 0, mismatches: 0, unexpected: 0, examples: [] });
   assert.equal(run.invoices.find(r => r.id === "after").amount_cents, "4210");
   assert.equal(run.invoices.find(r => r.id === "during").amount_dollars, "-7.25");
 });

@@ -5,6 +5,7 @@ import { activityView, formatActivity } from "./activity.js";
 import { candidate, liveProposal } from "./candidate.js";
 import { advance, mockUrl, startRun, status } from "./rollout.js";
 import { dropDatabase } from "../bot/lib/db.js";
+import { liveTraffic, trafficLine } from "../bot/lib/traffic.js";
 
 const { values } = parseArgs({ options: {
   ui: { type: "boolean" }, github: { type: "boolean" }, live: { type: "boolean" },
@@ -35,6 +36,9 @@ if (!values.ui) {
       console.log(`\n${step} → ${stage}`);
       if (step === "investigate") console.log(probes, input.patch);
       console.log(checks.join("\n"));
+      const { traffic } = result.current.state;
+      if (traffic) console.log(trafficLine(traffic));
+      if (!traffic || traffic.errors) throw new Error(`Traffic failed during ${step}: ${traffic?.failures.join("; ")}`);
     }
     console.log(result.current.state.report);
   } finally {
@@ -54,6 +58,8 @@ if (!values.ui) {
     try {
       if (req.url === "/run" && req.method === "GET") {
         res.end(JSON.stringify({ ...await status(id, input), activity }));
+      } else if (req.url === "/traffic" && req.method === "GET") {
+        res.end(JSON.stringify(liveTraffic(mockUrl(id))));
       } else if (req.url === "/run" && req.method === "POST" && req.headers.origin === `http://${host}` &&
                  req.headers["content-type"] === "application/json" && Number(req.headers["content-length"]) < 1024) {
         let data = "";

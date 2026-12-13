@@ -66,7 +66,7 @@ export async function backfillBatch(client: pg.Client, limit: number): Promise<n
 
 // Independent of the worker's SQL: shift the decimal point as text, then
 // normalize signs and leading zeros. Never round a fractional cent or NaN.
-function cents(dollars: string): string | null {
+export function cents(dollars: string): string | null {
   const match = /^([+-]?)(\d+)(?:\.(\d{1,2})0*)?$/.exec(dollars);
   if (!match) return null;
   const [, sign, whole, fraction = ""] = match;

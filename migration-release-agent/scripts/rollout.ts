@@ -10,7 +10,9 @@ import { readLedger, recordMigration } from "../bot/lib/ledger.js";
 import { backfillBatch, demonstrateDefects, parity, seedEdgeCases } from "../bot/lib/money.js";
 import { rehearse, withShadow } from "../bot/lib/pipeline.js";
 import { schemaLines, snapshotSchema } from "../bot/lib/schema.js";
-import { withService } from "../bot/lib/traffic.js";
+import {
+  createTrafficLedger, isTraffic, startTraffic, withService, type Modes, type TrafficStats,
+} from "../bot/lib/traffic.js";
 import type { Candidate } from "./candidate.js";
 
 export const actions = {
@@ -34,6 +36,7 @@ type State = {
   report?: Report;
   probes?: Awaited<ReturnType<typeof demonstrateDefects>>;
   checks: string[];
+  traffic?: TrafficStats;
 };
 type Entry = { seq: number; hash: string; action: string; state: State };
 type Reader = "dual" | "cents";
@@ -51,6 +54,15 @@ export function mockUrl(id: string) {
 }
 const fingerprint = async (c: pg.Client) => sha256(JSON.stringify(schemaLines(await snapshotSchema(c))));
 
+// Service processes model the deployed fleet. A retried action never rolls
+// writers back: once the expansion commits, every new process dual-writes.
+function fleetModes(stage: Stage, event: string): Modes {
+  if (stage === "incoming" || (stage === "reviewed" && event !== "expand")) return { billing: "legacy", invoicing: "legacy" };
+  if (stage === "canary" || stage === "switched") return { billing: "cents", invoicing: "cents" };
+  return { billing: "dual", invoicing: "dual" };
+}
+const SOAK = 8;
+
 export async function startRun(input: Candidate) {
   const id = `mig_${randomBytes(8).toString("hex")}`;
   await ensureServer(DEFAULT_RELEASE_URL, appRoot());
@@ -65,6 +77,7 @@ export async function startRun(input: Candidate) {
     await c.query(`CREATE TABLE migration_events (
       seq int PRIMARY KEY, hash text NOT NULL, action text NOT NULL,
       state jsonb NOT NULL, recorded_at timestamptz DEFAULT now())`);
+    await createTrafficLedger(c);
     const { rows } = await c.query("SELECT id, amount_dollars FROM invoices");
     const expected = Object.fromEntries(rows.map(r => [r.id, r.amount_dollars]));
     await c.query("INSERT INTO migration_events VALUES (0,$1,'start',$2)", [
@@ -116,7 +129,9 @@ const clean = (r: Report) => r.missing + r.mismatches + r.unexpected === 0;
 // browser or Node process lifetime. Each checkpoint commits with its batch.
 export async function advance(id: string, input: Candidate, seq: number, action: Action) {
   const url = mockUrl(id);
-  await withClient(url, async c => {
+  let traffic: Awaited<ReturnType<typeof startTraffic>> | undefined;
+  // Stop traffic before the connection, and with it the advisory lock, closes.
+  const run = async (c: pg.Client) => {
     const lock = await c.query("SELECT pg_try_advisory_lock(727274001) AS ok");
     assert(lock.rows[0].ok, "Another operator is advancing this run.");
     await c.query("SET lock_timeout = '3s'; SET statement_timeout = '10s'");
@@ -129,12 +144,16 @@ export async function advance(id: string, input: Candidate, seq: number, action:
     async function checkpoint(stage: Stage, event: string, checks: string[]) {
       s.stage = stage;
       s.checks = checks;
+      s.traffic = traffic?.snapshot();
       s.schema = await fingerprint(c);
       await c.query("INSERT INTO migration_events VALUES ($1,$2,$3,$4)", [++seq, input.hash, event, s]);
     }
     const legacy = await loadLegacy();
     const plan = await classifyMigration(input.sql, legacy.contract);
     assert(plan.deployable && !plan.concurrent && plan.executable.length === 1);
+    traffic = await startTraffic(url, c, {
+      action, expected: s.expected, seed: `${id}:${seq}`, modes: fleetModes(s.stage, last.action),
+    });
     if (action === "investigate") {
       const original = await classifyMigration(input.incomingSql, legacy.contract);
       assert(original.deployable, "The original should pass structural review.");
@@ -145,13 +164,16 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         assert.deepEqual(proof.problems, []);
         await runStatements(shadow, plan.executable, { transactional: true });
         await backfillBatch(shadow, 20);
-        assert(clean(await parity(shadow, s.expected)));
+        assert(clean(await parity(shadow, Object.fromEntries(Object.entries(s.expected).filter(([k]) => !isTraffic(k))))));
       });
+      await traffic.soak(SOAK);
+      assert.equal((await traffic.stop(c, s.expected)).mismatched, 0, "Traffic writes were lost or changed.");
       await checkpoint("reviewed", action, [
         "Original SQL passes structural review but fails two conversion probes.",
         "Candidate passed shadow migration, legacy writes, rollback and exact conversion of all 8 rows.",
       ]);
     } else if (action === "approve") {
+      await traffic.soak(SOAK);
       if (!(await readLedger(c)).length) {
         await runStatements(c, plan.executable, {
           transactional: true,
@@ -162,6 +184,9 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         });
       }
       assert.equal((await readLedger(c))[0]?.sha256, plan.sha256);
+      await traffic.soak(SOAK);
+      await traffic.deploy("billing", "dual");
+      await traffic.soak(SOAK);
       // Simulate a rolling deployment. Retire the legacy process before
       // checkpointing; all later app processes must use a dual writer.
       await withService(url, "billing", "dual", async billing => {
@@ -171,9 +196,12 @@ export async function advance(id: string, input: Candidate, seq: number, action:
           const row = (await c.query("SELECT amount_cents FROM invoices WHERE id='penny'")).rows[0];
           assert.equal(row.amount_cents, "2");
         });
+        await traffic!.deploy("invoicing", "dual");
         await write(billing, "penny", "0.03", true);
       });
       s.expected.penny = "0.03";
+      await traffic.soak(SOAK);
+      await traffic.stop(c, s.expected);
       await readers(url, s.expected, "dual", "dual");
       await c.query("BEGIN");
       assert.equal(await backfillBatch(c, 3), 3);
@@ -184,6 +212,8 @@ export async function advance(id: string, input: Candidate, seq: number, action:
       ]);
       await c.query("COMMIT");
     } else if (action === "resume") {
+      // Traffic lands on a half-backfilled table before and between batches.
+      await traffic.soak(SOAK);
       // Idempotent across a process loss just after an acknowledged HTTP write.
       const exists = await c.query("SELECT amount_dollars FROM invoices WHERE id='during'");
       if (!exists.rowCount) {
@@ -199,7 +229,9 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         }
         await c.query("COMMIT");
         if (!n) break;
+        await traffic.soak(2);
       }
+      await traffic.stop(c, s.expected);
       s.report = await parity(c, s.expected);
       assert(clean(s.report), s.report.examples.join("; "));
       await readers(url, s.expected, "cents", "dual");
@@ -208,6 +240,11 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         "Shadow comparison matched every ID and amount over both HTTP endpoints.",
       ]);
     } else if (action === "revert") {
+      await traffic.deploy("billing", "dual");
+      await traffic.soak(SOAK);
+      await traffic.deploy("invoicing", "dual");
+      await traffic.soak(SOAK);
+      await traffic.stop(c, s.expected);
       await readers(url, s.expected, "dual", "dual");
       s.report = await parity(c, s.expected);
       assert(clean(s.report));
@@ -216,6 +253,7 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         "Keep dual writes. Retiring amount_dollars requires a separate reviewed migration.",
       ]);
     } else {
+      await traffic.soak(SOAK);
       await c.query("BEGIN");
       if (action === "fault") {
         await c.query("UPDATE invoices SET amount_cents=amount_cents+1 WHERE id='credit'");
@@ -229,12 +267,18 @@ export async function advance(id: string, input: Candidate, seq: number, action:
       const retry = s.stage === "canary";
       const written = retry && (await c.query("SELECT 1 FROM invoices WHERE id='after'")).rowCount === 1;
       if (written) s.expected.after = "42.10";
-      s.report = await parity(c, s.expected);
+      if (action !== "cutover") await traffic.stop(c, s.expected);
+      s.report = await traffic.fence(c, s.expected, () => parity(c, s.expected));
       if (!clean(s.report)) {
+        await traffic.stop(c, s.expected);
         await checkpoint("blocked", action, ["Cutover refused. Readers stay on dollars.", ...s.report.examples]);
       } else if (action === "cutover") {
-        await readers(url, s.expected, "cents", "dual");
-        await readers(url, s.expected, "cents", "cents");
+        await traffic.deploy("billing", "cents");
+        await traffic.soak(SOAK);
+        await traffic.fence(c, s.expected, () => readers(url, s.expected, "cents", "dual"));
+        await traffic.deploy("invoicing", "cents");
+        await traffic.soak(SOAK);
+        await traffic.fence(c, s.expected, () => readers(url, s.expected, "cents", "cents"));
         if (!written) {
           await checkpoint("canary", "canary", ["Cutover approved. Both readers matched; verifying a new invoice."]);
           await c.query("COMMIT");
@@ -242,6 +286,8 @@ export async function advance(id: string, input: Candidate, seq: number, action:
           await c.query("BEGIN");
         }
         s.expected.after = "42.10";
+        await traffic.soak(SOAK);
+        await traffic.stop(c, s.expected);
         await readers(url, s.expected, "cents", "cents");
         s.report = await parity(c, s.expected);
         assert(clean(s.report));
@@ -254,6 +300,7 @@ export async function advance(id: string, input: Candidate, seq: number, action:
       }
       await c.query("COMMIT");
     }
-  });
+  };
+  await withClient(url, c => run(c).finally(() => traffic?.close()));
   return status(id, input);
 }
