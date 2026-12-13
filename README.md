@@ -17,7 +17,9 @@ For the second command, open the **loopback URL printed by the CLI**. Omit `--gi
 2. **Approve mock release.** The controller commits the signed `bigint` expansion, demonstrates a stale value caused by overlapping writers, retires the old process, reconciles that known update and pauses after one batch.
 3. **Resume with live write.** Invoicing posts another credit during the interruption. Compare every ID and amount with independent expected values, then compare both services’ HTTP responses.
 4. **Inject 1¢ mismatch.** Cutover must stop. Repair only the known fault, recheck and separately **approve read cutover**. Billing switches first, followed by invoicing.
-5. **Revert reads to dollars.** The $42.10 invoice written after cutover must still exist. Download **Evidence** for the revision, diff, stage history, comparison results and synthetic rows.
+5. **Revert reads to dollars.** The $42.10 invoice written after cutover must still exist. Download **Evidence** for the revision, diff, stage history, comparison results, traffic metrics and synthetic rows.
+
+Users keep working during every step. Synthetic clients list, create (including credits and $25,000,000 invoices) and update invoices through both services while their processes roll from legacy to dual writes, to cents reads and back. Each write is journaled before it is sent. Acknowledged writes join the expected amounts; a write without a response counts only when PostgreSQL holds its exact amount. Parity runs at a brief write fence, so the guards are unchanged. The console's **Live traffic** panel and each CLI step report requests, failures (expected 0), p50/p95 latency and verified traffic invoices.
 
 Each run uses a fresh local `mig_*` database, not `billing`. CLI replay deletes its own database; interactive runs retain theirs for inspection. To resume, repeat the same interactive command with `--resume <printed-run-id>` and unchanged code/artifact. Approvals bind to the candidate hash and current event sequence. These local buttons model operator decisions, not authenticated enterprise approvals.
 
@@ -50,7 +52,7 @@ sequenceDiagram
   end
 ```
 
-**Scope:** This is a single reviewed migration recipe. The model supplies cited findings, SQL and rollout decisions. Trusted code admits only the reviewed expansion, pairs it with an existing adapter and executes the checks. The runner starts real, short-lived service processes for each version; it does not steer a persistent fleet. Real deployment infrastructure, open-ended code repair, real role-based approval, production and destructive cleanup are not implemented. See the [design brief](DESIGN.md).
+**Scope:** This is a single reviewed migration recipe. The model supplies cited findings, SQL and rollout decisions. Trusted code admits only the reviewed expansion, pairs it with an existing adapter and executes the checks. The runner starts real service processes for each version and keeps them under bounded synthetic traffic while a step runs; it does not steer a persistent fleet. Real deployment infrastructure, open-ended code repair, real role-based approval, production and destructive cleanup are not implemented. See the [design brief](DESIGN.md).
 
 ## Original structural gate (separate lab)
 

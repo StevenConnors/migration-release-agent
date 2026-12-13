@@ -28,7 +28,8 @@ Only the pinned exercise revision works in this GitHub runner. Omit `--github` f
 | `bot/lib/verify.ts` | The release app's queries in a rolled-back transaction, and the service boot. |
 | `bot/tools/` | `inspect_change`, `propose_change`, `classify_migration`. |
 | `scripts/candidate.ts`, `scripts/rollout.ts` | Bind the trusted release to a proposal and guard each transition. |
-| `bot/lib/money.ts`, `bot/lib/traffic.ts` | Conversion experiments, batch worker, parity and service process checks. |
+| `bot/lib/money.ts` | Conversion experiments, batch worker and parity. |
+| `bot/lib/traffic.ts` | Service processes, rolling deploys and the bounded traffic generator with its write-ahead ledger and metrics. |
 | `scripts/gate.ts` | The CLI behind `../demo`. |
 | `test/` | Classifier unit tests and pipeline tests against Postgres. |
 
