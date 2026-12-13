@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { dropDatabase, withClient } from "../bot/lib/db.js";
 import { candidate } from "../scripts/candidate.js";
-import { advance, mockUrl, startRun, status } from "../scripts/rollout.js";
+import { actions, advance, mockUrl, startRun, status } from "../scripts/rollout.js";
 
 test("two approvals, a resume, a refused cutover and a reversible service rollout", async t => {
   const input = candidate();
@@ -62,6 +62,15 @@ test("a retry after the canary POST commits verifies the existing invoice withou
   await withClient(mockUrl(id), c => c.query("DELETE FROM migration_events WHERE seq=$1", [run.current.seq]));
   const interrupted = await status(id, input);
   assert.equal(interrupted.current.action, "canary");
+  assert.equal(interrupted.current.state.stage, "canary");
+  assert.deepEqual(actions[interrupted.current.state.stage], ["cutover"]);
+  await assert.rejects(advance(id, input, interrupted.current.seq, "fault"), /Cannot fault from canary/);
+  // A saved pre-fix event must not re-enable the fault button either.
+  await withClient(mockUrl(id), c => c.query(
+    `UPDATE migration_events SET state=jsonb_set(state,'{stage}','"ready"') WHERE seq=$1`, [interrupted.current.seq],
+  ));
+  assert.equal((await status(id, input)).current.state.stage, "canary");
+  await assert.rejects(advance(id, input, interrupted.current.seq, "fault"), /Cannot fault from canary/);
   run = await advance(id, input, interrupted.current.seq, "cutover");
   assert.equal(run.current.state.stage, "switched");
   assert.equal(run.invoices.filter(row => row.id === "after").length, 1);

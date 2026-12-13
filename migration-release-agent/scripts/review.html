@@ -82,6 +82,7 @@ const pages = {
  reviewed:[1,'2 defects reproduced','Use signed 64-bit cents','The proposed schema passes the SQL gate. PostgreSQL exposes two failures when we try to move real values.'],
  paused:[2,'Checkpoint saved','Backfill paused after batch 1','The expansion is committed. Resume from a fresh connection with a new credit arriving during the interruption.'],
  ready:[3,'Parity verified','Ready for read cutover','The worker is idempotent. Compare both representations again before switching either service.'],
+ canary:[4,'Cutover interrupted','Resume the approved cutover','Check whether billing committed the $42.10 invoice and verify both services before completing the switch.'],
  blocked:[3,'Cutover blocked','A one-cent difference stopped rollout','The injected error changed a credit from −$15.00 to −$14.99. Repair only this known test fault.'],
  switched:[4,'Cutover verified','Both services read cents','The wire format is unchanged. Prove the switch is reversible with the invoice created after cutover.'],
  reverted:[5,'Recovery verified','Dollar reads restored. No invoices lost.','The new column stays in place. Both services keep writing dollars and cents; destructive cleanup is a separate decision.']
@@ -91,6 +92,7 @@ const controls = {
  reviewed:[['approve','Approve mock release →']],
  paused:[['resume','Resume with live write →']],
  ready:[['fault','Inject 1¢ mismatch'],['cutover','Approve read cutover →']],
+ canary:[['cutover','Resume read cutover →']],
  blocked:[['repair','Repair & recheck →']],
  switched:[['revert','Revert reads to dollars']],
  reverted:[]

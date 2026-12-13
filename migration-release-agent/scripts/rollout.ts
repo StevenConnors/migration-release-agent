@@ -18,6 +18,7 @@ export const actions = {
   reviewed: ["approve"],
   paused: ["resume"],
   ready: ["fault", "cutover"],
+  canary: ["cutover"],
   blocked: ["repair"],
   switched: ["revert"],
   reverted: [],
@@ -36,6 +37,13 @@ type State = {
 };
 type Entry = { seq: number; hash: string; action: string; state: State };
 type Reader = "dual" | "cents";
+
+// Older runs recorded the pending POST as a ready event. Recover those
+// checkpoints with the same restricted transitions as a new canary.
+function currentEntry(entry: Entry) {
+  if (entry.action === "canary") entry.state.stage = "canary";
+  return entry;
+}
 
 export function mockUrl(id: string) {
   if (!/^mig_[0-9a-f]{16}$/.test(id)) throw new Error("Invalid demo run ID.");
@@ -69,7 +77,7 @@ export async function startRun(input: Candidate) {
 export async function status(id: string, input: Candidate) {
   return withClient(mockUrl(id), async c => {
     const history = (await c.query<Entry>("SELECT * FROM migration_events ORDER BY seq")).rows;
-    const current = history.at(-1)!;
+    const current = currentEntry(history.at(-1)!);
     assert.equal(current.hash, input.hash, "Candidate changed. Start a new review.");
     const invoices = (await c.query(`
       SELECT id, amount_dollars, to_jsonb(i)->>'amount_cents' AS amount_cents
@@ -113,7 +121,7 @@ export async function advance(id: string, input: Candidate, seq: number, action:
     assert(lock.rows[0].ok, "Another operator is advancing this run.");
     await c.query("SET lock_timeout = '3s'; SET statement_timeout = '10s'");
     const last = (await c.query<Entry>("SELECT * FROM migration_events ORDER BY seq DESC LIMIT 1")).rows[0];
-    const s = last.state;
+    const s = currentEntry(last).state;
     assert(last.seq === seq && last.hash === input.hash, "Stale approval or proposal. Refresh the run.");
     assert((actions[s.stage] as readonly string[]).includes(action), `Cannot ${action} from ${s.stage}`);
     assert.equal(await fingerprint(c), s.schema, "Schema drift detected.");
@@ -218,7 +226,7 @@ export async function advance(id: string, input: Candidate, seq: number, action:
       }
       // The POST runs in its own service transaction. Only accept its receipt
       // on retry if this run previously committed the canary/write intent.
-      const retry = last.action === "canary" && action === "cutover";
+      const retry = s.stage === "canary";
       const written = retry && (await c.query("SELECT 1 FROM invoices WHERE id='after'")).rowCount === 1;
       if (written) s.expected.after = "42.10";
       s.report = await parity(c, s.expected);
@@ -228,7 +236,7 @@ export async function advance(id: string, input: Candidate, seq: number, action:
         await readers(url, s.expected, "cents", "dual");
         await readers(url, s.expected, "cents", "cents");
         if (!written) {
-          await checkpoint("ready", "canary", ["Cutover approved. Both readers matched; verifying a new invoice."]);
+          await checkpoint("canary", "canary", ["Cutover approved. Both readers matched; verifying a new invoice."]);
           await c.query("COMMIT");
           await withService(url, "billing", "cents", base => write(base, "after", "42.10"));
           await c.query("BEGIN");
