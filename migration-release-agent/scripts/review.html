@@ -68,7 +68,7 @@ summary{cursor:pointer;font-weight:600}
 <header><div>
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><ellipse cx="12" cy="5" rx="9" ry="3.5"/><path d="M3 5v14c0 5 18 5 18 0V5M3 12c0 5 18 5 18 0"/></svg>
 Migration Engineer <span>/ &nbsp; Mock release</span>
-<span class="mode" id="mode"></span><span class="badge">Live PostgreSQL</span>
+<span class="mode"><!--review-mode--></span><span class="badge">Live PostgreSQL</span>
 </div></header>
 <main>
 <div id="view"></div>
@@ -112,7 +112,6 @@ function render({id,input,current,history,invoices}) {
  const probe=reviewed?`<div class="probe"><div><strong>Credit rejected</strong>${esc(s.probes.credit)}</div><div><strong>Integer overflow</strong>${esc(s.probes.overflow)}</div></div>
  <small>Replacement SQL</small><pre class="good">${esc(input.sql)}</pre>`:'';
  const table=invoices.map(row=>`<tr class="${row.id==='credit'&&blocked?'bad':row.id===(step>=4?'after':step===3&&!blocked?'during':'credit')?'focus':''}"><td>${esc(row.id)}</td><td>${esc(row.amount_dollars)}</td><td>${esc(row.amount_cents??'—')}</td></tr>`).join('');
- byId('mode').textContent=input.imported?'Imported SDK proposal':'Saved proposal · replay';
  byId('view').innerHTML=`
  <div class="row"><a target="_blank" rel="noopener" href="https://github.com/${input.repository}/pull/${input.request.pullNumber}">${input.repository} &nbsp; #${input.request.pullNumber} ↗</a>
  <code class="right">${input.github?'GitHub head verified':'Offline fixture'} · ${revision}</code></div>

@@ -20,7 +20,7 @@ const load = () => candidate(values.github, values.proposal);
 const input = load();
 if (values.resume && !values.ui) throw new Error("Resume requires --ui for interactive approvals.");
 const id = values.resume ?? await startRun(input);
-const label = input.imported ? "Imported proposal" : "Cloud Agent proposal replay";
+const label = values.live ? "Live SDK review" : input.imported ? "Imported proposal" : "Cloud Agent proposal replay";
 console.log(`${label} · ${input.github ? "pinned GitHub PR" : "offline request"} · live local PostgreSQL · ${id}`);
 let result = await status(id, input);
 if (!values.ui) {
@@ -39,7 +39,9 @@ if (!values.ui) {
   }
 } else {
   let host: string;
-  const page = readFileSync(new URL("./review.html", import.meta.url));
+  // Provenance comes from this invocation, never a field in an imported file.
+  const page = readFileSync(new URL("./review.html", import.meta.url), "utf8")
+    .replace("<!--review-mode-->", label);
   const server = createServer(async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-ancestors 'none'");

@@ -47,6 +47,15 @@ export function fromTrajectory(value: unknown) {
   return typeof output === "string" ? JSON.parse(output) : output;
 }
 
+// The local runtime can emit timestamped diagnostics to stdout even with
+// --json --no-stream. Skip only leading log records, never hunt for nested JSON.
+export function parseSdkOutput(stdout: string) {
+  const lines = stdout.trim().split(/\r?\n/);
+  const first = lines.findIndex(line => !/^\d{2}:\d{2}:\d{2}\.\d{3} (?:INFO|DEBUG|WARN)\s+/.test(line));
+  if (first < 0) throw new Error("Missing SDK response.");
+  return JSON.parse(lines.slice(first).join("\n"));
+}
+
 export function liveProposal() {
   const sdk = path.resolve("node_modules/.bin/agent-sdk");
   const args = ["run", "--dir", ".", "--json", "--no-stream", "--no-trace", "--message",
@@ -55,7 +64,7 @@ export function liveProposal() {
     const result = execFileSync(sdk, [...args, ...extra], {
       encoding: "utf8", timeout: 210_000, maxBuffer: 4_000_000, stdio: ["ignore", "pipe", "inherit"],
     });
-    return JSON.parse(result);
+    return parseSdkOutput(result);
   }
   if (!run(["--dry-run"]).dryRun) throw new Error("SDK preview failed.");
   const proposal = fromTrajectory(run([]));

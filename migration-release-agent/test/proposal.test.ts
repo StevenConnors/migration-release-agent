@@ -13,7 +13,7 @@ import {
 } from "../bot/lib/proposal.js";
 import inspect from "../bot/tools/inspect_change.js";
 import propose from "../bot/tools/propose_change.js";
-import { candidate as handoff, fromTrajectory } from "../scripts/candidate.js";
+import { candidate as handoff, fromTrajectory, parseSdkOutput } from "../scripts/candidate.js";
 
 const sql = "ALTER TABLE invoices ADD COLUMN amount_cents bigint;";
 const candidate = {
@@ -60,6 +60,17 @@ test("the portable handoff returns only normalized, allowlisted SQL and findings
   }
 });
 
+test("live handoff tolerates SDK log prefixes but requires a single intact JSON response", () => {
+  const log = "07:35:25.954 INFO  LocalCursorRulesService load completed meta={durationMs: 36, ruleCount: 0}";
+  const preview = { dryRun: true };
+  const json = JSON.stringify(preview, null, 2);
+  assert.deepEqual(parseSdkOutput(json), preview);
+  assert.deepEqual(parseSdkOutput(`${log}\r\n${log}\r\n${json}\n`), preview);
+  for (const invalid of [log, `bad\n${json}`, `${log}\n${json}\n${json}`, `${json}\n${log}`, json.slice(0, -1)]) {
+    assert.throws(() => parseSdkOutput(invalid));
+  }
+});
+
 test("playground: actual numbered evidence, model decisions and downloadable review only", async t => {
   const { ctx, artifacts } = session();
   await assert.rejects(call(inspect, ctx, { path: "other" }));
@@ -93,7 +104,8 @@ test("playground: actual numbered evidence, model decisions and downloadable rev
   const staged = { toolName: "propose_change", isError: false, output };
   assert.throws(() => fromTrajectory(trajectory([staged, inspected])));
   assert.throws(() => fromTrajectory(trajectory([inspected, { ...staged, isError: true }])));
-  for (const proposal of [artifact, fromTrajectory(trajectory([inspected, staged]))]) {
+  const sdkResult = trajectory([inspected, { ...staged, output: JSON.stringify(output) }]);
+  for (const proposal of [artifact, fromTrajectory(trajectory([inspected, staged])), fromTrajectory(sdkResult)]) {
     writeFileSync(file, JSON.stringify(proposal));
     assert.equal(handoff(false, file).sql, sql);
     writeFileSync(file, JSON.stringify({ ...proposal, inspectionId: "old" }));
